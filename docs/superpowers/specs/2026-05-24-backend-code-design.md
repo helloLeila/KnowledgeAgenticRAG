@@ -457,6 +457,41 @@ backend/
 └── requirements.txt         ← 依赖清单
 ```
 
+**模块依赖关系（谁依赖谁）：**
+
+```
+core（最底层，被所有人依赖）
+    ├── config.py      ← 被 database.py、llm.py、security.py、所有 services 依赖
+    ├── database.py    ← 被 services 依赖
+    ├── llm.py         ← 被 chains 依赖
+    ├── security.py    ← 被 api/routes 依赖
+    ├── streaming.py   ← 被 agents、api/routes 依赖
+    └── lifespan.py    ← 被 main.py 依赖
+
+models（数据定义，被所有人依赖）
+    ├── domain.py      ← 被 chains、nodes、agents 依赖
+    ├── auth.py        ← 被 core/security.py、api/routes 依赖
+    └── knowledge*.py  ← 被 services、chains 依赖
+
+services（业务实现）
+    ├── 被 nodes 调用
+    └── 被 api/routes 直接调用（如知识库管理接口）
+
+chains（LLM 调用）
+    └── 被 nodes 调用
+
+nodes（工作流步骤）
+    └── 被 agents 编排
+
+agents（工作流编排）
+    └── 被 api/routes 调用
+
+api/routes（HTTP 接口）
+    └── 被 main.py 注册
+```
+
+**依赖原则：** `core` → `models` → `services`/`chains` → `nodes` → `agents` → `api`。上层可以依赖下层，下层不能反向依赖上层。
+
 ### 4.2 请求生命周期
 
 一次对话请求进来，后端怎么处理：
