@@ -257,6 +257,29 @@ async def web_search_node(state: dict) -> dict:
 
 **为什么用：** LLM 调用、数据库查询、网络请求都是 IO 密集型的，用异步可以让一个线程同时处理多个请求，不用为每个请求开一个线程。
 
+**同步 vs 异步对比：**
+
+```python
+# 同步写法：等 3 个 LLM 调用，一个接一个，总耗时 = 3 × 单次耗时
+result1 = llm.invoke("问题1")   # 阻塞 2 秒
+result2 = llm.invoke("问题2")   # 阻塞 2 秒
+result3 = llm.invoke("问题3")   # 阻塞 2 秒
+# 总计 6 秒
+
+# 异步写法：3 个调用同时发出去，总耗时 ≈ 单次耗时
+result1 = await llm.ainvoke("问题1")   # 挂起，不阻塞
+result2 = await llm.ainvoke("问题2")   # 挂起，不阻塞
+result3 = await llm.ainvoke("问题3")   # 挂起，不阻塞
+# 如果并行发：总计 ≈ 2 秒
+
+# 真正的并行（asyncio.gather）
+results = await asyncio.gather(
+    llm.ainvoke("问题1"),
+    llm.ainvoke("问题2"),
+    llm.ainvoke("问题3"),
+)
+```
+
 **在这个项目里：** 几乎所有节点函数都是 `async def`，因为都要等 LLM 返回。
 
 ### 3.2 类型注解：`: int`、`| None`、`list[str]`
