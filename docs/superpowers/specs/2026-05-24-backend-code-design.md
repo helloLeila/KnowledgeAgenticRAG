@@ -167,6 +167,32 @@ pip install openai==2.35.0 tiktoken==0.12.0
 - 这个项目用的是同步模式（`create_engine`），因为 SQLite 的异步支持有限。
 - `future=True` 参数开启 2.0 风格 API。
 
+**安装命令：**
+
+```bash
+pip install pydantic==2.13.4 pydantic-settings==2.14.0
+pip install sqlalchemy==2.0.49 psycopg[binary]==3.3.4
+pip install redis==7.4.0
+pip install pymilvus==2.6.12
+pip install unstructured==0.22.27
+```
+
+**数据库连接示例：**
+
+```python
+# SQLite（本地开发）
+from sqlalchemy import create_engine
+engine = create_engine("sqlite:///./business_demo.db", future=True)
+
+# PostgreSQL（生产环境）
+engine = create_engine(
+    "postgresql+psycopg://user:pass@localhost:5432/db",
+    future=True,
+    pool_pre_ping=True,          # 检测死连接
+    connect_args={"connect_timeout": 2},
+)
+```
+
 **官方文档**：
 - Pydantic: https://docs.pydantic.dev/latest/
 - SQLAlchemy: https://docs.sqlalchemy.org/en/20/
