@@ -336,12 +336,36 @@ def get_chat_model(*, temperature: float = 0.1, tags: Sequence[str] | None = Non
 - Java：方法签名里的类型声明
 - TypeScript：`: type` 语法
 
-**关键符号：**
-- `str | None`：可以是字符串或 `None`（Python 3.10+ 语法，等价于 `Optional[str]`）。
-- `list[str]`：字符串列表（Python 3.9+ 语法，等价于 `List[str]`）。
-- `dict[str, Any]`：键是字符串、值是任意类型的字典。
+**【高频】关键符号逐行拆解：**
 
-**在这个项目里：** 几乎所有函数都有类型注解，这是 Pydantic 项目的基础风格。
+```python
+def get_chat_model(
+    *,                           # (*) 后面的参数必须用名字传，不能按位置传
+    temperature: float = 0.1,    # (temperature: float) 这个参数必须是浮点数
+                                 # (= 0.1) 如果不传，默认是 0.1
+    tags: Sequence[str] | None = None,  # (Sequence[str]) 可以是列表、元组等"序列"
+                                        # (| None) 或者可以是 None（空值）
+                                        # (= None) 默认就是 None
+) -> BaseChatModel | None:       # (-> ...) 表示这个函数"返回"什么类型
+                                 # (BaseChatModel | None) 返回聊天模型，或者 None
+```
+
+| 符号 | 读法 | 含义（括号里是大白话） |
+|---|---|---|
+| `: int` | 冒号 int | 这个变量/参数必须是整数（像 Java 的 `int x`） |
+| `\| None` | 或 None | 可以是前面的类型，也可以是空值（像 Java 的 `Optional<Integer>`） |
+| `list[str]` | 字符串列表 | 一个列表，里面每个元素都是字符串（像 Java 的 `List<String>`） |
+| `dict[str, Any]` | 字符串键任意值字典 | 字典的键是字符串，值可以是任何东西（像 Java 的 `Map<String, Object>`） |
+| `-> dict` | 返回字典 | 函数执行完后，返回一个字典（像 Java 方法的返回值类型） |
+
+**官方说法（Python 文档）：** "Type hints are a syntax for indicating the type of a value within your Python code. They are not enforced by the Python runtime, but can be used by third-party tools such as type checkers, IDEs, linters, etc." —— https://docs.python.org/3/library/typing.html
+
+**在这个项目里：** 几乎所有函数都有类型注解，这是 Pydantic 项目的基础风格。Pydantic 会在运行时**真正检查**这些类型（不像普通 Python 只给 IDE 看）。
+
+**【测试题】**
+1. `def f(x: int | None) -> str:` 中，`x` 可以传什么类型？（答案在上方表格）
+2. `list[str]` 在 Java 里对应什么？（答案：上方类比列）
+3. Python 类型注解在运行时会不会报错？（答案：不会，但 Pydantic 会检查）
 
 ### 3.3 `from __future__ import annotations`
 
