@@ -817,6 +817,19 @@ async def app_lifespan(_: FastAPI) -> AsyncIterator[None]:
 - `ensure_business_database()`：如果 SQLite 文件不存在，创建表并插入 seed 数据。
 - `rebuild_index()`：把 `backend/data/seed_docs/` 里的文档解析、切块、写入 Milvus。
 
+**启动初始化检查清单：**
+
+```
+启动时检查（按顺序）：
+□ .env 文件存在且可读
+□ SQLite 数据库目录存在（backend/data/）
+□ employees 表和 payroll_records 表有数据
+□ Milvus 服务可达（ping localhost:19530）
+□ 知识库集合存在（enterprise_knowledge）
+□ seed_docs 目录下的文档已索引
+□ LLM API key 有效（至少一个供应商可用）
+```
+
 **坑：** `rebuild_index()` 在启动时执行，如果文档很多，启动会变慢。生产环境应该改为后台任务或预热脚本。
 
 ### 5.5 `llm.py`：大模型工厂
