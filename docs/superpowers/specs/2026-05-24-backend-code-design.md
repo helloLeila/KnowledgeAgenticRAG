@@ -206,9 +206,22 @@ engine = create_engine(
 | **passlib** | 1.7.4 | 密码哈希库 | `pbkdf2_sha256` 哈希密码 |
 
 **JWT 工作流程：**
-1. 用户登录 → 后端验证用户名密码 → 生成 JWT（含用户 ID、角色、过期时间）。
-2. 用户后续请求带 JWT 在 Header 里。
-3. 后端解析 JWT → 取出用户信息 → 判断有没有权限。
+
+```
+用户登录
+  ↓ 验证用户名密码
+后端生成 access_token（有效期2小时）+ refresh_token（有效期7天）
+  ↓
+前端存储 token，后续请求带在 Authorization: Bearer <token> Header 里
+  ↓
+后端解析 JWT → 取出 user_id、role、department → 判断权限
+```
+
+**安装命令：**
+
+```bash
+pip install python-jose==3.5.0 passlib==1.7.4
+```
 
 **官方文档**：
 - python-jose: https://python-jose.readthedocs.io/
