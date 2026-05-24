@@ -407,6 +407,30 @@ def get_settings() -> Settings:
 
 第一次调用时创建 `Settings` 对象，之后同样参数直接返回缓存结果。这个项目里 `get_settings()`、`get_chat_model()`、`get_office_assistant_graph()` 都用了它，避免重复初始化。
 
+**【高频】`@lru_cache` 逐行拆解：**
+
+```python
+@lru_cache                      # (@lru_cache) 装饰器：记住这个函数的返回结果
+def get_settings() -> Settings: # (def) 定义一个函数
+    if os.getenv("TONGTONG_TESTING") == "1":
+        settings = Settings(_env_file=None)  # 测试时不读 .env
+    else:
+        settings = Settings()    # (Settings()) 创建配置对象（会读 .env 文件）
+    settings.ensure_directories() # 确保目录存在
+    settings.apply_runtime_env()  # 把配置同步到环境变量
+    return settings              # (return) 返回配置对象
+
+# 调用时：
+s1 = get_settings()  # 第一次：执行函数体，创建对象，缓存结果
+s2 = get_settings()  # 第二次：直接返回缓存，不执行函数体，0 开销
+assert s1 is s2      # (is) 两个变量指向同一个对象，True
+```
+
+**【测试题】**
+1. `@lru_cache` 的作用是什么？（答案：缓存函数结果，避免重复执行）
+2. `@classmethod` 和 `@staticmethod` 的区别？（答案：classmethod 第一个参数是类 cls，staticmethod 没有 self/cls）
+3. 这个项目里哪些函数用了 `@lru_cache`？（答案：get_settings、get_chat_model、get_office_assistant_graph）
+
 ### 3.5 其他关键语法
 
 **`yield`（生成器）：**
