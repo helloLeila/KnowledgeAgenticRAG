@@ -1592,6 +1592,44 @@ class KnowledgeAnswerPayload(BaseModel):
 | `planner_chain.py` | 写作规划 | 长文生成前先出大纲，再分段生成 |
 | `response_chain.py` | 最终答案生成 | 整合所有上下文，流式输出 |
 
+**`intent_chain.py` 的完整 prompt 模板：**
+
+```python
+FEW_SHOTS = """
+用户：帮我查一下公司的差旅制度
+输出：{"intent":"knowledge","confidence":0.93,...}
+
+用户：请查我的本月薪酬
+输出：{"intent":"salary","confidence":0.95,...}
+"""
+
+prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是企业智能办公助手的意图分类器。..."),
+    ("human", "示例：\n{few_shots}\n\n格式要求：\n{format_instructions}\n\n用户问题：{query}"),
+])
+
+parser = PydanticOutputParser(pydantic_object=IntentClassification)
+chain = prompt | llm | parser
+```
+
+**`grading_chain.py` 的 prompt 模板：**
+
+```python
+grading_prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是一位检索质量评估专家。请判断以下检索结果是否足够回答用户问题。"),
+    ("human", "用户问题：{query}\n\n检索到的文档：\n{documents}\n\n请判断：1. 是否足够回答？2. 为什么？"),
+])
+```
+
+**`response_chain.py` 的 prompt 模板：**
+
+```python
+response_prompt = ChatPromptTemplate.from_messages([
+    ("system", "你是企业智能办公助手。请根据以下参考资料回答用户问题。"\n"如果资料不足以回答，请明确告知。"\n"回答时请引用资料来源。"),
+    ("human", "用户问题：{query}\n\n参考资料：\n{context}\n\n请回答："),
+])
+```
+
 **`intent_chain.py` 的三层防御：**
 
 ```python
