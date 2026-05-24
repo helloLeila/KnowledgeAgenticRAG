@@ -1385,9 +1385,30 @@ fields = [
 **Sparse 检索（BM25 词法匹配）：**
 
 ```python
-# 本地 BM25 实现
-bm25_scores = bm25.get_scores(tokenized_query)
+from rank_bm25 import BM25Okapi
+
+# 1. 构建语料库（所有文档块的文本）
+corpus = [chunk["snippet"] for chunk in all_chunks]
+tokenized_corpus = [jieba.lcut(doc) for doc in corpus]  # 中文用 jieba 分词
+
+# 2. 初始化 BM25
+bm25 = BM25Okapi(tokenized_corpus, k1=1.5, b=0.75)
+
+# 3. 查询时打分
+tokenized_query = jieba.lcut("年假怎么休")
+scores = bm25.get_scores(tokenized_query)  # 返回每个文档的 BM25 分数
 ```
+
+**BM25 参数调优：**
+
+| 参数 | 默认值 | 作用 | 调大效果 | 调小效果 |
+|---|---|---|---|---|
+| `k1` | 1.5 | 控制词频饱和度 | 高分词获得更多权重 | 词频影响减弱 |
+| `b` | 0.75 | 控制文档长度归一化 | 长文档更吃亏 | 长度影响减弱 |
+
+**为什么不用 Milvus 原生 sparse：**
+- `pymilvus` 2.6+ 支持 sparse vector，但 `langchain-milvus` 0.3.3 的 hybrid search API 不完整。
+- 首版用本地 `rank_bm25` 实现，保留统一接口，后续可切 Milvus native sparse。
 
 基于词频的文本匹配，适合精确关键词查询。
 
