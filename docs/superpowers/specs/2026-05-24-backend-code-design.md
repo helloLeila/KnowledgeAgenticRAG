@@ -655,6 +655,49 @@ def get_settings() -> Settings:
 - `@lru_cache`：第一次调用创建对象，之后直接返回缓存，避免重复解析 `.env`。
 - 测试时设 `TONGTONG_TESTING=1` 可以忽略本地 `.env`，防止个人配置污染测试结果。
 
+**完整的 `.env` 示例文件：**
+
+```bash
+# === 应用基础 ===
+APP_NAME=企业智能办公助手
+APP_PORT=8000
+APP_TIMEZONE=Asia/Shanghai
+FRONTEND_URL=http://localhost:5173
+
+# === LLM（至少配一个）===
+ANTHROPIC_API_KEY=sk-ant-xxx
+ANTHROPIC_MODEL=claude-3-5-sonnet-latest
+OPENAI_API_KEY=sk-xxx
+OPENAI_MODEL=gpt-4o
+
+# === Embedding（知识库需要）===
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+
+# === 数据库（本地开发可留空，自动用 SQLite）===
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=ruirui
+POSTGRES_USER=ruirui
+POSTGRES_PASSWORD=ruirui
+
+# === 向量库 ===
+MILVUS_HOST=localhost
+MILVUS_PORT=19530
+
+# === 联网搜索（可选）===
+BOCHA_API_KEY=bp-xxx
+```
+
+**配置校验规则：**
+
+```python
+# Pydantic 自动校验示例
+app_port: int = 8000           # 传入 "abc" → ValidationError: 不是有效整数
+cors_origins: list[str] = ...  # 传入 "http://localhost" → 自动包成列表
+intent_confidence_threshold: float = Field(default=0.7, ge=0.0, le=1.0)
+# 传入 1.5 → ValidationError: 必须 <= 1.0
+```
+
 **Property 方法（计算属性）：**
 
 ```python
