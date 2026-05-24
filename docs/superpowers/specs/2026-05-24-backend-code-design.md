@@ -963,6 +963,29 @@ class CurrentUser(BaseModel):
 
 `alias="sub"` 的作用：JWT 标准里用户标识字段叫 `sub`（subject），但代码里叫 `user_id`。Pydantic 自动做映射。
 
+**安全最佳实践：**
+
+```
+1. JWT 密钥
+   - 生产环境用 256 位随机字符串：openssl rand -hex 32
+   - access_key 和 refresh_key 必须不同
+   - 密钥不要提交到 git（已加入 .gitignore）
+
+2. 密码存储
+   - 永远存哈希，不存明文
+   - pbkdf2_sha256 默认 29 万次迭代，足够安全
+   - 不要自己写哈希算法
+
+3. Token 刷新机制
+   - access_token: 2 小时（短，安全）
+   - refresh_token: 7 天（长，但只用来换 access_token）
+   - 用户修改密码后，所有 refresh_token 应失效
+
+4. 传输安全
+   - 生产环境必须 HTTPS
+   - JWT 放在 HttpOnly Cookie 比放 LocalStorage 更安全（防 XSS）
+```
+
 **坑：**
 - 生产环境必须把 `jwt_secret_key` 改成随机长字符串，不能用默认值 `"ruirui-access-secret"`。
 - `access_token` 2 小时过期，`refresh_token` 7 天过期。access token 过期后，前端用 refresh token 换新的。
