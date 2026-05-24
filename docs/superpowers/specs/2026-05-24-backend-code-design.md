@@ -1355,6 +1355,31 @@ results = milvus_client.search(
 )
 ```
 
+**Embedding 参数：**
+
+| 参数 | 值 | 说明 |
+|---|---|---|
+| 模型 | `text-embedding-3-small` | OpenAI 第三代嵌入模型，1536 维 |
+| 维度 | 1536 | 向量空间的维度，决定存储和计算开销 |
+| 距离度量 | COSINE | Milvus 默认用余弦相似度，范围 [-1, 1] |
+| 索引类型 | IVF_FLAT 或 HNSW | HNSW 查询快但构建慢，IVF_FLAT 均衡 |
+
+**Milvus 集合设计：**
+
+```python
+# 集合 Schema
+fields = [
+    FieldSchema(name="id", dtype=DataType.INT64, is_primary=True, auto_id=True),
+    FieldSchema(name="chunk_id", dtype=DataType.VARCHAR, max_length=64),
+    FieldSchema(name="doc_id", dtype=DataType.VARCHAR, max_length=64),
+    FieldSchema(name="source_file", dtype=DataType.VARCHAR, max_length=256),
+    FieldSchema(name="snippet", dtype=DataType.VARCHAR, max_length=4096),
+    FieldSchema(name="embedding", dtype=DataType.FLOAT_VECTOR, dim=1536),
+    FieldSchema(name="department", dtype=DataType.VARCHAR, max_length=64),
+    FieldSchema(name="visibility_scope", dtype=DataType.VARCHAR, max_length=16),
+]
+```
+
 用 OpenAI 的 `text-embedding-3-small` 把查询转成 1536 维向量，在 Milvus 里找最相似的文档块。
 
 **Sparse 检索（BM25 词法匹配）：**
