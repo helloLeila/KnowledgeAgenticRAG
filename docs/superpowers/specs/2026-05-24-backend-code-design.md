@@ -1833,6 +1833,75 @@ docker run -d --name milvus -p 19530:19530 -p 9091:9091 \
   milvusdb/milvus:latest
 ```
 
+**Docker Compose 完整配置（生产环境）：**
+
+```yaml
+# docker-compose.yml
+version: "3.8"
+
+services:
+  app:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_PORT=8000
+      - MILVUS_HOST=milvus
+      - POSTGRES_HOST=postgres
+      - REDIS_HOST=redis
+    depends_on:
+      - milvus
+      - postgres
+      - redis
+    volumes:
+      - ./backend/data:/app/data
+
+  milvus:
+    image: milvusdb/milvus:latest
+    ports:
+      - "19530:19530"
+    volumes:
+      - milvus_data:/var/lib/milvus
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: ruirui
+      POSTGRES_USER: ruirui
+      POSTGRES_PASSWORD: ruirui
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+volumes:
+  milvus_data:
+  postgres_data:
+```
+
+**一键启动脚本：**
+
+```bash
+#!/bin/bash
+# start.sh
+set -e
+
+echo "启动依赖服务..."
+docker-compose up -d milvus postgres redis
+
+echo "等待 Milvus 就绪..."
+sleep 10
+
+echo "启动应用..."
+cd backend
+python main.py
+```
+
 ### 9.2 配置文件
 
 创建 `backend/.env`：
