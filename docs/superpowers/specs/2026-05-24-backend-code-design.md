@@ -1,0 +1,1525 @@
+# 后端代码详细设计
+
+> 本文档面向：想读懂这个项目后端代码的人，或想复用这套架构的人。
+> 要求：看完能给别人讲清楚，能自己动手跑通，知道哪里能举一反三。
+
+---
+
+## 一、文档导读
+
+### 1.1 本文档分几部分
+
+本文档共 11 个部分：
+
+| 部分 | 内容 | 页数占比 |
+|---|---|---|
+| 一、文档导读 | 你现在看的，告诉你该先看哪 | 5% |
+| 二、技术栈全景 | 每个库是干什么的，官方怎么定位它 | 10% |
+| 三、Python 语法特性 | 这个项目用了哪些语法，为什么用 | 8% |
+| 四、目录结构与数据流 | 代码怎么组织的，请求进来怎么走 | 7% |
+| 五、核心基础设施层（core） | 配置、数据库、LLM、安全、流式 | **20%** |
+| 六、LangGraph 工作流编排 | 整个对话怎么一步一步流转的 | **15%** |
+| 七、RAG 检索链路 | 知识库从查询到答案的完整流程 | **15%** |
+| 八、各模块详细设计 | chains、nodes、services、api 逐个讲 | 12% |
+| 九、如何跑通 | 从零启动，每一步命令 | 3% |
+| 十、已知坑与解决方案 | 踩过的坑，怎么避 | 3% |
+| 十一、20 个 commit 拆分 | 如果要重写，按什么顺序拆 | 2% |
+
+### 1.2 哪部分最重要（必读）
+
+**如果你是第一次看这个项目，按这个顺序读：**
+
+1. **先读"四、目录结构与数据流"**（10 分钟）——知道代码怎么组织的
+2. **再读"五、核心基础设施层"里的 `config.py` 和 `lifespan.py`**（15 分钟）——知道项目怎么启动的
+3. **然后读"六、LangGraph 工作流编排"**（20 分钟）——知道一次对话请求进来后怎么走
+4. **最后读"七、RAG 检索链路"**（15 分钟）——知道知识库问答是怎么工作的
+
+**为什么这三部分最重要：**
+- `core` 是地基，所有业务代码都依赖它。`config.py` 决定了项目从哪读配置，`lifespan.py` 决定了启动时初始化什么。
+- LangGraph 编排是业务核心，没有这个，你根本不知道一次对话请求后端在干什么。
+- RAG 链路是这个项目的核心竞争力，也是代码量最大、最容易出问题的地方。
+
+### 1.3 哪些可以举一反三（复用到其他项目）
+
+| 设计 | 复用场景 |
+|---|---|
+| `pydantic-settings` 配置中心模式 | 任何需要 `.env` + 环境变量的 Python 项目 |
+| `FastAPI` + `lifespan` 生命周期管理 | 任何 FastAPI 项目，启动时初始化数据库/缓存 |
+| 双模型策略（主模型 + utility 模型） | 任何 LLM 项目，高频小任务用便宜模型 |
+| LangGraph 节点编排 + `_with_status` 包装 | 任何需要多步骤 AI 工作流的项目 |
+| SSE 流式输出协议（`SSEStreamer`） | 任何需要"打字效果"的 AI 应用 |
+| 本地关键词 fast-path + LLM fallback | 任何需要意图分类的系统 |
+| 三层检索 fallback（rewrite → upscale → HyDE） | 任何 RAG 项目 |
+| ACL 权限过滤（VisibilityScope + AccessPolicy） | 任何需要数据权限控制的系统 |
+
+---
+
+## 二、技术栈全景
+
+### 2.1 Web 框架层
+
+| 库 | 版本 | 官方定位 | 在这个项目里干什么 |
+|---|---|---|---|
+| **FastAPI** | 0.136.1 | 高性能 Web 框架，基于 Starlette 和 Pydantic | 提供 HTTP 接口、自动 OpenAPI 文档、依赖注入 |
+| **uvicorn[standard]** | 0.46.0 | ASGI 服务器 | 运行 FastAPI 应用，支持 HTTP/1.1 和 WebSocket |
+| **python-multipart** | 0.0.27 | 解析 multipart/form-data | 处理文件上传 |
+| **httpx** | 0.28.1 | 下一代 HTTP 客户端 | 调用外部 API（Bocha 搜索、商旅 API） |
+| **socksio** | 1.0.0 | SOCKS 代理支持 | httpx 走代理时需要 |
+
+**FastAPI 的核心特性（这个项目用到了）：**
+- **自动 API 文档**：访问 `/docs` 自动出 Swagger UI，`/redoc` 出 ReDoc。这个项目没开（可能生产环境关掉了）。
+- **依赖注入**：通过 `Depends()` 把认证、数据库连接等注入到路由函数里。
+- **原生异步**：路由函数可以直接写 `async def`，底层用 `asyncio` 调度。
+
+**安装命令：**
+
+```bash
+pip install fastapi==0.136.1 uvicorn[standard]==0.46.0
+pip install httpx==0.28.1 socksio==1.0.0 python-multipart==0.0.27
+```
+
+**版本兼容性注意：**
+- FastAPI 0.136.x 要求 Pydantic 2.x，不能用 Pydantic 1.x。
+- `uvicorn[standard]` 包含 `uvloop`（Cython 实现的事件循环）和 `websockets` 库，性能比标准 `uvicorn` 好。
+- httpx 0.28+ 改了一些内部 API，如果后续升级要注意 `Client` 的关闭方式。
+
+**官方文档**：https://fastapi.tiangolo.com/
+
+### 2.2 AI / LLM 层
+
+| 库 | 版本 | 官方定位 | 在这个项目里干什么 |
+|---|---|---|---|
+| **openai** | 2.35.0 | OpenAI 官方 Python SDK | 直接调用 OpenAI API |
+| **langchain** | 1.2.17 | 开发 LLM 应用的框架 | 提供链式调用抽象（`prompt \| llm \| parser`） |
+| **langchain-openai** | 1.2.1 | LangChain 的 OpenAI 集成 | `ChatOpenAI` 类封装 OpenAI 聊天模型 |
+| **langchain-anthropic** | 1.2.0 | LangChain 的 Anthropic 集成 | `ChatAnthropic` 类封装 Claude 模型 |
+| **langchain-community** | 0.4.1 | LangChain 社区组件 | 各种第三方集成 |
+| **langchain-milvus** | 0.3.3 | LangChain 的 Milvus 集成 | 向量存储封装 |
+| **langgraph** | 1.1.10 | 构建有状态、多智能体应用的框架 | 编排对话工作流（节点、边、条件路由） |
+| **langsmith** | 0.8.1 | LLM 应用可观测性平台 | 追踪每次 LLM 调用的输入输出 |
+| **tiktoken** | 0.12.0 | OpenAI 的 tokenizer | 计算文本 token 数，用于切块 |
+
+**LangChain 的核心概念（官方术语）：**
+- **Chain（链）**：把多个组件串起来，比如 `prompt \| llm \| parser`。`|` 是 LangChain 的管道操作符。
+- **PromptTemplate**：提示词模板，支持变量替换。
+- **OutputParser**：把 LLM 的输出字符串解析成结构化数据（比如 JSON → Pydantic 对象）。
+- **BaseChatModel**：聊天模型的抽象基类，`ChatOpenAI` 和 `ChatAnthropic` 都是它的子类。
+
+**LangGraph 的核心概念（官方术语）：**
+- **StateGraph**：状态图，定义节点和边。
+- **Node（节点）**：一个处理步骤，比如"意图分类""检索知识库"。
+- **Edge（边）**：节点之间的连接。
+- **Conditional Edge（条件边）**：根据状态决定走哪条路，比如"检索结果够吗？够→生成，不够→联网搜索"。
+- **State（状态）**：整个图共享的数据字典，每个节点读写这个字典。
+- **Checkpointer**：状态持久化，支持断点续传。
+
+**官方文档**：
+- LangChain: https://python.langchain.com/docs/introduction/
+- LangGraph: https://langchain-ai.github.io/langgraph/concepts/
+
+### 2.3 数据层
+
+| 库 | 版本 | 官方定位 | 在这个项目里干什么 |
+|---|---|---|---|
+| **pydantic** | 2.13.4 | 数据验证库，使用 Python 类型提示 | 定义数据模型、自动校验、序列化 |
+| **pydantic-settings** | 2.14.0 | 管理 Pydantic 设置 | 从 `.env` 和环境变量读取配置 |
+| **sqlalchemy** | 2.0.49 | SQL 工具包和 ORM | 连接数据库（PostgreSQL/SQLite），执行 SQL |
+| **psycopg[binary]** | 3.3.4 | PostgreSQL 的 Python 驱动 | SQLAlchemy 连 PostgreSQL 时用 |
+| **redis** | 7.4.0 | Redis 的 Python 客户端 | 缓存、会话存储 |
+| **pymilvus** | 2.6.12 | Milvus 向量数据库的 Python SDK | 向量相似度搜索 |
+| **unstructured** | 0.22.27 | 非结构化数据解析 | 解析 PDF/Word 等文档 |
+
+**Pydantic 的核心特性：**
+- **类型校验**：定义 `app_port: int`，如果传入 `"abc"` 直接报错。
+- **自动转换**：`"8000"`（字符串）→ `8000`（整数）。
+- **序列化**：`model_dump()` 转字典，`model_dump_json()` 转 JSON 字符串。
+
+**SQLAlchemy 2.0 的核心变化（和 1.x 的区别）：**
+- 全面支持 `asyncio`，`create_async_engine` + `AsyncSession`。
+- 这个项目用的是同步模式（`create_engine`），因为 SQLite 的异步支持有限。
+- `future=True` 参数开启 2.0 风格 API。
+
+**官方文档**：
+- Pydantic: https://docs.pydantic.dev/latest/
+- SQLAlchemy: https://docs.sqlalchemy.org/en/20/
+- pymilvus: https://milvus.io/docs/
+
+### 2.4 安全与认证层
+
+| 库 | 版本 | 官方定位 | 在这个项目里干什么 |
+|---|---|---|---|
+| **python-jose** | 3.5.0 | JOSE（JavaScript Object Signing and Encryption）的 Python 实现 | JWT 生成与验证 |
+| **passlib** | 1.7.4 | 密码哈希库 | `pbkdf2_sha256` 哈希密码 |
+
+**JWT 工作流程：**
+1. 用户登录 → 后端验证用户名密码 → 生成 JWT（含用户 ID、角色、过期时间）。
+2. 用户后续请求带 JWT 在 Header 里。
+3. 后端解析 JWT → 取出用户信息 → 判断有没有权限。
+
+**官方文档**：
+- python-jose: https://python-jose.readthedocs.io/
+- passlib: https://passlib.readthedocs.io/
+
+### 2.5 测试层
+
+| 库 | 版本 | 官方定位 |
+|---|---|---|
+| **pytest** | 9.0.3 | Python 测试框架 |
+
+**官方文档**：https://docs.pytest.org/
+
+---
+
+## 三、Python 语法特性清单
+
+这个项目用了不少 Python 进阶语法，如果你从 Java/JS 转过来，可能不熟悉。下面是逐个讲解。
+
+### 3.1 异步编程：`async` / `await`
+
+```python
+async def web_search_node(state: dict) -> dict:
+    result = await get_web_search_service().search(query)
+    return {"structured_data": result}
+```
+
+**是什么：** `async def` 定义异步函数，函数内部用 `await` 挂起等待 IO 操作（比如网络请求），期间 CPU 可以去干别的。
+
+**类比：**
+- Java：`CompletableFuture` 或 `virtual threads`（Java 21）
+- JS：`async function` + `await`
+
+**为什么用：** LLM 调用、数据库查询、网络请求都是 IO 密集型的，用异步可以让一个线程同时处理多个请求，不用为每个请求开一个线程。
+
+**在这个项目里：** 几乎所有节点函数都是 `async def`，因为都要等 LLM 返回。
+
+### 3.2 类型注解：`: int`、`| None`、`list[str]`
+
+```python
+def get_chat_model(*, temperature: float = 0.1, tags: Sequence[str] | None = None) -> BaseChatModel | None:
+```
+
+**是什么：** 给变量/参数/返回值加类型标记。Python 是动态类型语言，这些注解**不会**在运行时检查，是给 IDE（如 VSCode/PyCharm）和类型检查工具（如 `mypy`）看的。
+
+**类比：**
+- Java：方法签名里的类型声明
+- TypeScript：`: type` 语法
+
+**关键符号：**
+- `str | None`：可以是字符串或 `None`（Python 3.10+ 语法，等价于 `Optional[str]`）。
+- `list[str]`：字符串列表（Python 3.9+ 语法，等价于 `List[str]`）。
+- `dict[str, Any]`：键是字符串、值是任意类型的字典。
+
+**在这个项目里：** 几乎所有函数都有类型注解，这是 Pydantic 项目的基础风格。
+
+### 3.3 `from __future__ import annotations`
+
+```python
+from __future__ import annotations
+
+class Settings:
+    def copy(self) -> Settings:   # 类内部引用自己，不报错
+        return Settings()
+```
+
+**是什么：** 让类型注解变成**字符串形式的延迟解析**。没有这个，类内部引用自己会报 `NameError`。
+
+**类比：**
+- Java：编译器能先扫一遍所有类定义，所以不会出现"向前引用"问题。
+- TypeScript：类型在编译时擦除，运行时不存在。
+
+**为什么用：** Python 是逐行解释执行的，执行到 `-> Settings` 时类还没定义完。`__future__` 把注解存成字符串，等类定义完再解析。
+
+### 3.4 装饰器
+
+| 装饰器 | 作用 | 类比 Java |
+|---|---|---|
+| `@classmethod` | 类方法，第一个参数是类本身 `cls` | `static` 方法 + `ClassName.class` |
+| `@staticmethod` | 静态方法，不需要 `self` 或 `cls` | `static` 方法 |
+| `@property` | 把方法变成属性访问 | getter 方法 |
+| `@lru_cache` | 缓存函数结果 | `@Cacheable` |
+| `@dataclass` | 自动生成 `__init__`、`__repr__`、`__eq__` | Lombok `@Data` |
+| `@asynccontextmanager` | 异步上下文管理器 | `AutoCloseable` |
+| `@contextmanager` | 同步上下文管理器 | `AutoCloseable` |
+
+**`@lru_cache` 在这个项目里的用法：**
+
+```python
+@lru_cache
+def get_settings() -> Settings:
+    ...
+```
+
+第一次调用时创建 `Settings` 对象，之后同样参数直接返回缓存结果。这个项目里 `get_settings()`、`get_chat_model()`、`get_office_assistant_graph()` 都用了它，避免重复初始化。
+
+### 3.5 其他关键语法
+
+**`yield`（生成器）：**
+
+```python
+async def iter_sse(self):
+    while True:
+        event = await self._queue.get()
+        if event is None:
+            break
+        yield f"data: {json.dumps(body)}\n\n"
+```
+
+类比 Java：`Stream` 的 `iterator()` 或 Kotlin 的 `suspend sequence`。
+
+**`\|` 管道操作符（LangChain 专用）：**
+
+```python
+chain = prompt | llm | parser
+```
+
+这是 LangChain 自己定义的操作符，不是 Python 标准语法。意思是：先运行 `prompt`，输出传给 `llm`，再传给 `parser`。
+
+**`*` 强制关键字参数：**
+
+```python
+def get_chat_model(*, temperature: float = 0.1, streaming: bool = False):
+```
+
+`*` 后面的参数必须用关键字传：`get_chat_model(temperature=0.5)`，不能 `get_chat_model(0.5)`。防止参数顺序搞错。
+
+**`**` 解包字典：**
+
+```python
+client_kwargs = {"api_key": settings.openai_api_key}
+return ChatOpenAI(**client_kwargs, model=settings.openai_model)
+```
+
+`**client_kwargs` 把字典展开成关键字参数，等价于 `ChatOpenAI(api_key=..., model=...)`。
+
+---
+
+## 四、项目目录结构与数据流
+
+### 4.1 目录树
+
+```
+backend/
+├── app/
+│   ├── __init__.py
+│   ├── main.py              ← FastAPI 入口，注册路由和中间件
+│   ├── core/                ← 基础设施层（配置、数据库、LLM、安全、流式）
+│   │   ├── config.py        ← 配置中心（pydantic-settings）
+│   │   ├── database.py      ← 数据库连接（SQLAlchemy + SQLite/PostgreSQL）
+│   │   ├── lifespan.py      ← 应用生命周期（启动/关闭钩子）
+│   │   ├── llm.py           ← 大模型工厂（OpenAI / Anthropic 双供应商）
+│   │   ├── security.py      ← JWT 认证 + 密码哈希
+│   │   ├── middleware.py    ← 请求日志 + 异常兜底
+│   │   ├── streaming.py     ← SSE 流式输出协议
+│   │   └── logging.py       ← 日志脱敏
+│   ├── models/              ← 数据模型（Pydantic BaseModel）
+│   │   ├── domain.py        ← 领域模型（IntentClassification、GraphBlueprint 等）
+│   │   ├── auth.py          ← 认证相关模型
+│   │   ├── knowledge.py     ← 知识库模型
+│   │   ├── knowledge_retrieval.py  ← RAG 检索模型（CitationItem、RetrievalDebugTrace 等）
+│   │   ├── artifacts.py     ← 前端卡片模型（WeatherArtifact、DateArtifact）
+│   │   └── ...
+│   ├── chains/              ← LangChain 链（纯 LLM 调用逻辑）
+│   │   ├── intent_chain.py  ← 意图分类链
+│   │   ├── rag_chain.py     ← RAG 检索链（新的 retrieval pipeline）
+│   │   ├── grading_chain.py ← 检索质量评估链
+│   │   ├── planner_chain.py ← 写作规划链
+│   │   └── response_chain.py ← 最终答案生成链
+│   ├── nodes/               ← LangGraph 节点（业务逻辑 + 状态读写）
+│   │   ├── intent_router_node.py   ← 意图路由
+│   │   ├── knowledge_rag_node.py   ← 知识库检索
+│   │   ├── grader_node.py          ← 检索评估
+│   │   ├── web_search_node.py      ← 联网搜索
+│   │   ├── auth_check_node.py      ← 权限检查
+│   │   ├── salary_query_node.py    ← 薪酬查询
+│   │   ├── personal_info_node.py   ← 个人信息查询
+│   │   ├── travel_booking_node.py  ← 商旅预订
+│   │   ├── planner_node.py         ← 写作规划
+│   │   ├── generate_node.py        ← 答案生成
+│   │   └── hallucination_check_node.py ← 幻觉检查
+│   ├── services/            ← 业务服务（具体实现）
+│   │   ├── ingestion/       ← 文档解析与切分
+│   │   ├── rag/             ← RAG 核心服务（检索、重排、改写）
+│   │   ├── auth_service.py
+│   │   ├── business_db_service.py
+│   │   ├── chat_service.py
+│   │   ├── knowledge_service.py
+│   │   ├── weather_extractor.py
+│   │   ├── web_search_service.py
+│   │   └── ...
+│   ├── agents/              ← LangGraph 工作流编排
+│   │   └── office_assistant_graph.py  ← 主对话图
+│   ├── api/                 ← HTTP 接口层
+│   │   └── routes/
+│   │       ├── chat.py      ← 对话接口（SSE 流式）
+│   │       ├── auth.py      ← 登录/注册接口
+│   │       ├── knowledge.py ← 知识库管理接口
+│   │       └── ...
+│   ├── tools/               ← 工具函数（供 LangChain Tool 调用）
+│   │   ├── postgres_tool.py
+│   │   ├── personal_info_tool.py
+│   │   └── travel_api_tool.py
+│   ├── vectorstore/         ← 向量存储封装
+│   │   └── milvus_client.py ← Milvus 客户端
+│   └── utils/               ← 通用工具
+├── data/                    ← 本地数据文件（SQLite、JSON、上传文件）
+├── tests/                   ← 测试用例
+├── main.py                  ← 启动入口（调用 uvicorn）
+└── requirements.txt         ← 依赖清单
+```
+
+### 4.2 请求生命周期
+
+一次对话请求进来，后端怎么处理：
+
+```
+用户发消息
+    ↓
+前端 POST /api/chat
+    ↓
+FastAPI 路由层（api/routes/chat.py）
+    - 解析请求体（query、session_id）
+    - 从 Header 取 JWT，解析出 CurrentUser
+    - 创建 SSEStreamer（流式输出器）
+    ↓
+LangGraph 工作流（agents/office_assistant_graph.py）
+    - 调用 get_office_assistant_graph().invoke()
+    - 图开始流转，逐个节点执行
+    ↓
+节点层（nodes/*.py）
+    intent_router_node  → 判断用户想干什么
+        ↓
+    按意图分支：
+        knowledge → knowledge_rag_node → grader_node → [generate_node | web_search_node]
+        salary/personal → auth_check_node → [salary_query_node | personal_info_node] → generate_node
+        travel → travel_booking_node → generate_node
+        chitchat/direct_write/web_research_write → planner_node → generate_node
+        ↓
+    generate_node → 整合所有信息，流式生成答案
+    ↓
+SSE 推送 → 前端逐字显示
+```
+
+### 4.3 核心数据流
+
+**状态（State）流转：**
+
+LangGraph 的 `GraphState` 是一个 `TypedDict`，所有节点共享。关键字段：
+
+```python
+class GraphState(TypedDict, total=False):
+    session_id: str           # 会话 ID
+    query: str                # 用户原始问题
+    current_user: CurrentUser # 当前登录用户
+    client_ip: str | None     # 用户 IP（天气定位用）
+    intent: str               # 意图（knowledge/salary/personal/...）
+    confidence: float         # 意图置信度
+    candidate_intents: list[str]  # 候选意图
+    retrieved_docs: list[dict]    # 检索到的文档
+    draft_answer: str         # 检索生成的草稿答案
+    structured_data: dict     # 结构化数据（薪酬、个人信息、商旅订单）
+    artifacts: list[dict]     # 前端卡片（天气卡片、日期卡片）
+    sources: list[dict]       # 来源引用
+    final_answer: str         # 最终答案
+    relevant: bool            # 检索结果是否足够
+```
+
+每个节点读取自己需要的字段，写入新的字段。下一个节点继续读取。
+
+---
+
+## 五、核心基础设施层（core）——最重要
+
+### 5.1 `main.py`：FastAPI 应用入口
+
+**文件位置：** `backend/app/main.py`
+
+**干什么：** 创建 FastAPI 应用实例，注册路由、中间件、生命周期钩子。
+
+**核心代码结构：**
+
+```python
+from fastapi import FastAPI
+from app.core.lifespan import app_lifespan
+from app.api.routes import chat, auth, knowledge
+
+app = FastAPI(lifespan=app_lifespan)  # 绑定生命周期钩子
+
+# 注册路由
+app.include_router(chat.router, prefix="/api")
+app.include_router(auth.router, prefix="/api")
+app.include_router(knowledge.router, prefix="/api")
+
+# 注册中间件
+app.add_middleware(RequestLoggingMiddleware)
+app.add_exception_handler(Exception, global_exception_handler)
+```
+
+**关键技术点：**
+- `lifespan=app_lifespan`：FastAPI 2.0 的生命周期上下文管理器，启动时执行初始化，关闭时执行清理。
+- `app.include_router()`：模块化注册路由，每个模块（chat/auth/knowledge）有自己的 router。
+
+**官方文档**：https://fastapi.tiangolo.com/tutorial/bigger-applications/
+
+### 5.2 `config.py`：配置中心
+
+**文件位置：** `backend/app/core/config.py`
+
+**干什么：** 统一管理所有配置参数，从 `backend/.env` 文件和环境变量读取。
+
+**核心类：** `Settings(BaseSettings)`
+
+```python
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_ROOT / ".env",      # 从 backend/.env 读取
+        env_file_encoding="utf-8",
+        extra="ignore",                       # 不认识的字段忽略
+        case_sensitive=False,                 # 大小写不敏感
+    )
+    
+    app_name: str = "企业智能办公助手"
+    app_port: int = 8000
+    openai_api_key: str = ""
+    anthropic_api_key: str = ""
+    # ... 其他字段
+```
+
+**配置来源优先级（第34-61行）：**
+
+```python
+@classmethod
+def settings_customise_sources(cls, ...):
+    return (
+        init_settings,        # 1. 代码直接传的参数（最高优先）
+        dotenv_settings,      # 2. backend/.env 文件
+        env_settings,         # 3. 系统环境变量
+        file_secret_settings, # 4. secrets 文件（最低优先）
+    )
+```
+
+为什么把 `dotenv` 放在 `env` 前面？因为开发时 shell 里经常残留旧的环境变量，导致"明明改了 `.env` 却不生效"。这里强制 `.env` 优先。
+
+**缓存（第286-298行）：**
+
+```python
+@lru_cache
+def get_settings() -> Settings:
+    if os.getenv("TONGTONG_TESTING") == "1":
+        settings = Settings(_env_file=None)  # 测试时忽略 .env
+    else:
+        settings = Settings()
+    settings.ensure_directories()
+    settings.apply_runtime_env()
+    return settings
+```
+
+- `@lru_cache`：第一次调用创建对象，之后直接返回缓存，避免重复解析 `.env`。
+- 测试时设 `TONGTONG_TESTING=1` 可以忽略本地 `.env`，防止个人配置污染测试结果。
+
+**Property 方法（计算属性）：**
+
+```python
+@property
+def active_llm_provider(self) -> str:
+    """自动判断用 OpenAI 还是 Anthropic。"""
+    explicit = self.llm_provider.strip().lower()
+    if explicit in {"openai", "anthropic"}:
+        return explicit
+    if self.anthropic_enabled:
+        return "anthropic"
+    if self.openai_enabled:
+        return "openai"
+    return ""
+```
+
+调用：`settings.active_llm_provider`（像属性一样访问，但底层是方法计算）。
+
+**举一反三：** 这套配置模式可以复用到任何 Python 项目。`pydantic-settings` 自动处理 `.env` 解析、类型转换、默认值，比手动 `os.getenv()` 优雅得多。
+
+### 5.3 `database.py`：数据库连接
+
+**文件位置：** `backend/app/core/database.py`
+
+**干什么：** 创建 SQLite 样例数据库，提供 SQLAlchemy Engine 工厂。
+
+**注意：** 这个项目的业务数据（用户、薪酬）存在 SQLite/PostgreSQL，但**不是用 ORM 映射的**。代码里直接写原生 SQL：
+
+```python
+# SQLite 路径
+cursor.execute("SELECT * FROM employees WHERE user_id = ?", (user_id,))
+
+# PostgreSQL 路径
+connection.execute(text("SELECT * FROM employees WHERE user_id = :user_id"), {"user_id": user_id})
+```
+
+**为什么不用 SQLAlchemy ORM？**
+
+这个项目是 demo 级别，表结构简单（就两张表：employees、payroll_records），直接写 SQL 更直观。如果是复杂业务，应该用 ORM 的 `declarative_base` + `Session` 模式。
+
+**SQLite vs PostgreSQL 切换逻辑：**
+
+```python
+# config.py 里的自动判断
+business_db_backend: str = "auto"  # auto / sqlite / postgres
+
+# database.py 里的使用
+def get_sqlite_connection():
+    ensure_business_database()
+    connection = sqlite3.connect(get_settings().business_db_path)
+    connection.row_factory = sqlite3.Row  # 让查询结果可以用列名访问
+    yield connection
+```
+
+**坑：** SQLite 默认查询结果只能用索引访问（`row[0]`），设了 `row_factory = sqlite3.Row` 后可以用列名（`row["user_id"]`）。
+
+### 5.4 `lifespan.py`：应用生命周期
+
+**文件位置：** `backend/app/core/lifespan.py`
+
+**干什么：** 应用**启动时**初始化数据库、加载知识库索引；**关闭时**打日志。
+
+```python
+@asynccontextmanager
+async def app_lifespan(_: FastAPI) -> AsyncIterator[None]:
+    settings = get_settings()
+    ensure_business_database()           # 1. 创建/更新 SQLite 样例数据
+    get_business_database_service()      # 2. 初始化业务数据库服务
+    get_knowledge_service().rebuild_index()  # 3. 重建知识库向量索引
+    logger.info("应用启动：%s，环境=%s", settings.app_name, settings.app_env)
+    yield                                # ← 应用运行期间
+    logger.info("应用关闭：%s", settings.app_name)
+```
+
+**官方术语：** `asynccontextmanager` 是 Python 的异步上下文管理器。`yield` 之前的代码在启动时执行，`yield` 之后的代码在关闭时执行。
+
+**类比：**
+- Java：`@PostConstruct` + `@PreDestroy`
+- JS：`server.listen()` 前的初始化 + `process.on('SIGTERM')` 的清理
+
+**关键技术点：**
+- `ensure_business_database()`：如果 SQLite 文件不存在，创建表并插入 seed 数据。
+- `rebuild_index()`：把 `backend/data/seed_docs/` 里的文档解析、切块、写入 Milvus。
+
+**坑：** `rebuild_index()` 在启动时执行，如果文档很多，启动会变慢。生产环境应该改为后台任务或预热脚本。
+
+### 5.5 `llm.py`：大模型工厂
+
+**文件位置：** `backend/app/core/llm.py`
+
+**干什么：** 按配置创建聊天模型（OpenAI 或 Anthropic），支持**双模型策略**。
+
+**三个工厂函数：**
+
+| 函数 | 用途 | 模型 | temperature | streaming |
+|---|---|---|---|---|
+| `get_chat_model()` | 生成最终答案 | 主模型（Claude Sonnet / GPT-4o） | 0.1 | 可选 |
+| `get_utility_chat_model()` | 意图分类、grading、抽取 | utility 模型（Haiku / GPT-4o-mini） | 0 | 关闭 |
+| `get_embeddings_model()` | 向量化文档 | text-embedding-3-small | - | - |
+
+**双模型策略的核心逻辑：**
+
+```python
+# 主模型：贵但强，给最终答案用
+get_chat_model(streaming=True)  # Claude 3.5 Sonnet，~25s/次
+
+# Utility 模型：快但便宜，给小任务用
+get_utility_chat_model()  # Claude Haiku / GPT-4o-mini，~1-2s/次
+```
+
+为什么分两层？意图分类、grading、字段抽取都是"高频 + 短输出 + 要确定性"的调用，用顶配模型等于让用户每次等 25 秒"思考下你想干啥"。切到 utility tier 后单次 1-2 秒，体感立刻顺。
+
+**Thinking 模式（Anthropic 特有）：**
+
+```python
+if enable_thinking and settings.anthropic_thinking_budget > 0:
+    anthropic_kwargs["thinking"] = {
+        "type": "enabled",
+        "budget_tokens": settings.anthropic_thinking_budget,  # 默认 4000
+    }
+    anthropic_kwargs["temperature"] = 1.0  # Anthropic 协议要求
+    anthropic_kwargs["max_tokens"] = max(
+        settings.anthropic_max_tokens,       # 默认 8192
+        settings.anthropic_thinking_budget + 2048,
+    )
+```
+
+- `thinking`：让 Claude 3.7 在回答前先内部推理，适合复杂问题。
+- `budget_tokens`：最多花多少 token 在思考上。
+- `max_tokens`：thinking + 答案的总上限，必须严格大于 `budget_tokens`。
+- 意图分类、grading 等需要确定性 JSON 输出的链路**不开 thinking**。
+
+**官方文档**：
+- ChatOpenAI: https://python.langchain.com/docs/integrations/chat/openai/
+- ChatAnthropic: https://python.langchain.com/docs/integrations/chat/anthropic/
+
+### 5.6 `security.py`：安全认证
+
+**文件位置：** `backend/app/core/security.py`
+
+**干什么：** JWT 签发与验证、密码哈希与校验。
+
+**密码哈希（passlib）：**
+
+```python
+from passlib.hash import pbkdf2_sha256
+
+def hash_password(password: str) -> str:
+    return pbkdf2_sha256.hash(password)  # 生成随机盐 + 哈希
+
+def verify_password(password: str, password_hash: str) -> bool:
+    return pbkdf2_sha256.verify(password, password_hash)  # 校验
+```
+
+**JWT 签发（python-jose）：**
+
+```python
+from jose import jwt
+
+def create_access_token(data: dict[str, Any]) -> str:
+    expires_at = datetime.now(UTC) + timedelta(minutes=120)  # 2小时过期
+    payload = {**data, "token_type": "access", "exp": int(expires_at.timestamp())}
+    return jwt.encode(payload, "secret-key", algorithm="HS256")
+```
+
+**JWT 验证：**
+
+```python
+def decode_access_token(token: str) -> CurrentUser:
+    payload = jwt.decode(token, "secret-key", algorithms=["HS256"])
+    # 检查 token_type 是不是 "access"
+    # 转成 CurrentUser 对象
+```
+
+**双密钥设计：**
+- `jwt_secret_key`：签发 access token
+- `jwt_refresh_secret_key`：签发 refresh token（分开更安全，一个泄露不影响另一个）
+
+**CurrentUser 模型：**
+
+```python
+class CurrentUser(BaseModel):
+    user_id: str = Field(alias="sub")   # JWT 里用户 ID 字段叫 "sub"
+    username: str
+    name: str
+    role: str       # employee / manager / hr_admin / knowledge_admin
+    department: str
+    manager_id: str | None = None
+```
+
+`alias="sub"` 的作用：JWT 标准里用户标识字段叫 `sub`（subject），但代码里叫 `user_id`。Pydantic 自动做映射。
+
+**坑：**
+- 生产环境必须把 `jwt_secret_key` 改成随机长字符串，不能用默认值 `"ruirui-access-secret"`。
+- `access_token` 2 小时过期，`refresh_token` 7 天过期。access token 过期后，前端用 refresh token 换新的。
+
+### 5.7 `middleware.py`：中间件
+
+**文件位置：** `backend/app/core/middleware.py`
+
+**干什么：** 记录请求日志、统一异常响应。
+
+```python
+class RequestLoggingMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        started_at = time.perf_counter()
+        response = await call_next(request)  # 执行后续处理
+        elapsed_ms = (time.perf_counter() - started_at) * 1000
+        logger.info("%s %s -> %s (%.2fms)", request.method, request.url.path, response.status_code, elapsed_ms)
+        return response
+```
+
+**异常兜底：**
+
+```python
+async def global_exception_handler(_: Request, exc: Exception) -> JSONResponse:
+    logger.exception("未处理异常：%s", exc)
+    return JSONResponse(status_code=500, content={"message": "服务暂时不可用，请稍后重试。"})
+```
+
+任何没 catch 住的异常都会走到这里，返回统一的 500 错误，不会暴露内部堆栈。
+
+### 5.8 `streaming.py`：SSE 流式输出
+
+**文件位置：** `backend/app/core/streaming.py`
+
+**干什么：** 实现 SSE（Server-Sent Events）协议，让前端能看到"打字效果"。
+
+**SSE 是什么：**
+
+HTTP 的一种推送技术，服务器可以持续向客户端发送数据，不用客户端轮询。格式：
+
+```
+data: {"type":"token","content":"你"}\n\n
+data: {"type":"token","content":"好"}\n\n
+data: {"type":"done"}\n\n
+```
+
+**StreamEvent 数据结构：**
+
+```python
+@dataclass
+class StreamEvent:
+    type: str        # token / status / progress / trace / source / artifact / error / done
+    payload: dict    # 具体数据
+```
+
+**事件类型：**
+
+| type | 用途 | 前端效果 |
+|---|---|---|
+| `token` | 逐字推送答案 | 打字效果 |
+| `thinking` | 推送思考过程 | 可折叠的思考块 |
+| `status` | 节点状态变化 | "检索知识库中…" → 对勾 |
+| `progress` | 步骤内部进展 | "已检索到 3 条相关文档" |
+| `trace` | 处理轨迹 | 可展开查看详细流程 |
+| `source` | 来源引用 | 底部显示引用文档 |
+| `artifact` | 结构化卡片 | 天气卡片、日期卡片 |
+| `error` | 错误信息 | 红色错误提示 |
+| `done` | 完成标记 | 停止接收 |
+
+**SSEStreamer 的使用流程：**
+
+```python
+# 1. 创建 streamer
+streamer = SSEStreamer()
+
+# 2. 在 LangGraph 节点里推送事件
+await streamer.push_status(step="retrieve", label="检索知识库", state="running")
+await streamer.push_token("你")  # 逐字推送
+await streamer.push_token("好")
+await streamer.push_done()  # 标记完成
+
+# 3. FastAPI 路由里用 StreamingResponse 返回
+from fastapi.responses import StreamingResponse
+return StreamingResponse(streamer.iter_sse(), media_type="text/event-stream")
+```
+
+**关键技术点：**
+- `asyncio.Queue`：线程安全的异步队列，生产者和消费者解耦。
+- `yield`：生成器，每次 `yield` 一段 SSE 数据，FastAPI 自动发给客户端。
+- `ensure_ascii=False`：JSON 里中文不转义，减少字节数。
+
+**官方文档**：https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events
+
+---
+
+## 六、LangGraph 工作流编排——最重要
+
+### 6.1 为什么选 LangGraph
+
+**LangGraph 和 LangChain 的区别：**
+
+- **LangChain**：链式调用（Chain），数据单向流动，像流水线。适合简单任务（prompt → llm → parser）。
+- **LangGraph**：图式编排（Graph），支持**循环**和**条件分支**，像状态机。适合复杂对话（意图判断 → 检索 → 评估 → 可能重试）。
+
+**官方定义：** LangGraph 是"构建有状态、多智能体应用的框架"，核心特性是**循环**（cycles）和**人工介入**（human-in-the-loop）。
+
+### 6.2 状态定义
+
+```python
+class GraphState(TypedDict, total=False):
+    session_id: str
+    query: str
+    current_user: CurrentUser
+    intent: str
+    confidence: float
+    candidate_intents: list[str]
+    retrieved_docs: list[dict[str, Any]]
+    draft_answer: str
+    structured_data: dict[str, Any]
+    artifacts: list[dict[str, Any]]
+    sources: list[dict[str, Any]]
+    outline: str
+    final_answer: str
+    relevant: bool
+    grounded: bool
+```
+
+`TypedDict` 是 Python 的类型字典，带字段名和类型提示，但底层还是普通 dict。
+
+`total=False` 表示所有字段都是可选的，节点可以只返回部分字段，LangGraph 会自动合并到状态中。
+
+### 6.3 节点编排
+
+**图的构建过程：**
+
+```python
+builder = StateGraph(GraphState, context_schema=GraphRuntimeContext)
+
+# 注册节点
+builder.add_node("intent_router_node", _with_status(intent_router_node, step="intent", label="理解需求"))
+builder.add_node("knowledge_rag_node", _with_status(knowledge_rag_node, step="retrieve", label="检索知识库"))
+# ... 其他节点
+
+# 注册边
+builder.add_edge(START, "intent_router_node")
+builder.add_conditional_edges("intent_router_node", route_by_intent, {...})
+# ... 其他边
+
+# 编译
+graph = builder.compile(checkpointer=InMemorySaver(), name="office_assistant_graph")
+```
+
+**`_with_status` 包装器：**
+
+每个节点都被 `_with_status` 包了一层，作用是：
+1. 节点执行前：`push_status(step="intent", state="running")`
+2. 节点执行后：`push_status(step="intent", state="done")`
+3. 异常时：也会 push `done`，避免前端 spinner 卡死
+
+这是**前端实时显示"现在在干什么"**的关键机制。
+
+### 6.4 条件路由
+
+**第一层路由：按意图分流**
+
+```python
+def route_by_intent(state: dict) -> str:
+    mapping = {
+        "knowledge": "knowledge_rag_node",
+        "salary": "auth_check_node",
+        "personal": "auth_check_node",
+        "travel": "travel_booking_node",
+        "web_research_write": "web_search_node",
+        "direct_write": "planner_node",
+        "chitchat": "planner_node",
+        "clarify": "planner_node",
+    }
+    return mapping.get(state.get("intent", "clarify"), "planner_node")
+```
+
+**第二层路由：权限检查后的分流**
+
+```python
+def route_after_auth(state: dict) -> str:
+    if not state.get("permission_allowed"):
+        return "generate_node"  # 生成拒绝消息
+    intent = state.get("intent")
+    if intent == "salary":
+        return "salary_query_node"
+    if intent == "personal":
+        return "personal_info_node"
+    return "generate_node"
+```
+
+**第三层路由：检索评估后的分流**
+
+```python
+def route_after_grade(state: dict) -> str:
+    return "generate_node" if state.get("relevant") else "web_search_node"
+```
+
+**第四层路由：幻觉检查后的分流**
+
+```python
+def route_after_hallucination_check(state: dict) -> str:
+    retry = state.get("retry_count", 0)
+    if not state.get("grounded") and retry < 2:
+        return "generate_node"  # 重试生成
+    return END  # 结束
+```
+
+**完整流程图：**
+
+```
+START
+  ↓
+intent_router_node（理解需求）
+  ↓
+├─ knowledge ──→ knowledge_rag_node（检索知识库）
+│                   ↓
+│                 grader_node（评估检索结果）
+│                   ↓
+│                 ├─ relevant=True ──→ generate_node
+│                 └─ relevant=False ─→ web_search_node ─→ generate_node
+│
+├─ salary/personal ─→ auth_check_node（权限检查）
+│                       ↓
+│                     ├─ 有权限 ──→ [salary_query_node | personal_info_node] ─→ generate_node
+│                     └─ 无权限 ──→ generate_node（拒绝消息）
+│
+├─ travel ───────→ travel_booking_node ─→ generate_node
+│
+├─ web_research_write ─→ web_search_node ─→ generate_node
+│
+└─ chitchat/direct_write/clarify ─→ planner_node ─→ generate_node
+                                              ↓
+                                        hallucination_check_node
+                                              ↓
+                                            ├─ grounded=False + retry<2 ─→ 重试 generate_node
+                                            └─ 其他 ──→ END
+```
+
+---
+
+## 七、RAG 检索链路——最重要
+
+### 7.1 整体流程
+
+RAG（Retrieval-Augmented Generation，检索增强生成）是这个项目的核心能力。完整流程：
+
+```
+用户提问
+  ↓
+Query Rewrite（查询改写）← 可选
+  ↓
+ACL Filter（权限过滤）← 根据用户身份过滤可见文档
+  ↓
+Hybrid Retrieval（混合检索）
+  ├─ Dense（向量相似度搜索，Milvus）
+  └─ Sparse（本地 BM25 词法匹配）
+  ↓
+RRF Merge（RRF 排名融合）
+  ↓
+Rerank（重排序）
+  ↓
+Citation Builder（引用构建）
+  ↓
+Grounded Answer（基于检索结果生成带引用的答案）
+```
+
+### 7.2 查询改写（Query Rewrite）
+
+**为什么需要改写：** 用户问"年假怎么休"，知识库里写的是"员工年假管理制度"，向量搜索可能找不到。改写后变成"员工年假管理制度、年假休假规定"，提高召回率。
+
+**实现要点：**
+- 提取关键词（最多 5 个，过滤停用词）
+- 改写黑名单：工号、编码等精确查询不改写
+- 失败重试：最多重试 1 次
+- HyDE（Hypothetical Document Embeddings）：特定场景下生成假设答案再检索
+
+### 7.3 混合检索
+
+**Dense 检索（向量相似度）：**
+
+```python
+# Milvus 向量搜索
+results = milvus_client.search(
+    collection_name="enterprise_knowledge",
+    data=[query_embedding],  # 查询向量
+    limit=top_k,
+    filter=acl_expression,   # ACL 过滤条件
+)
+```
+
+用 OpenAI 的 `text-embedding-3-small` 把查询转成 1536 维向量，在 Milvus 里找最相似的文档块。
+
+**Sparse 检索（BM25 词法匹配）：**
+
+```python
+# 本地 BM25 实现
+bm25_scores = bm25.get_scores(tokenized_query)
+```
+
+基于词频的文本匹配，适合精确关键词查询。
+
+**为什么两个都要：**
+- Dense：擅长语义匹配（"年假怎么休"→"员工年假管理制度"）
+- Sparse：擅长精确匹配（"2024 年差旅报销标准"）
+
+### 7.4 RRF 融合
+
+**RRF（Reciprocal Rank Fusion，倒数排名融合）：**
+
+把 Dense 和 Sparse 的结果合并成一个列表。公式：
+
+```
+RRF_score = 1 / (k + rank)
+```
+
+其中 `k=60`（`knowledge_rrf_rank_constant`），`rank` 是排名位置。
+
+**为什么用 RRF：** 不同检索方法的分数尺度不同（向量相似度 0-1，BM25 几千），不能直接相加。RRF 把排名转成统一分数再融合。
+
+**去重：** 按 `chunk_id` 去重，同一个文档块在 dense 和 sparse 里都出现时，保留 RRF 分数更高的那个。
+
+### 7.5 重排序（Rerank）
+
+**为什么需要 rerank：** 融合后的结果可能顺序不够好，rerank 用更精细的模型重新打分排序。
+
+**这个项目里的 rerank：** 由于暂时没有 cross-encoder 模型，用的是基于 dense score 的近似 rerank。预留了接口，后续可以替换为 `sentence-transformers` 的 cross-encoder。
+
+**配置参数：**
+- `knowledge_rerank_top_k = 5`：rerank 后保留前 5 条
+- `knowledge_rerank_input_max = 50`：最多处理 50 条候选
+- `knowledge_rerank_input_high_recall_max = 80`：高召回模式下最多 80 条
+
+### 7.6 引用构建（Citation Builder）
+
+**为什么需要引用：** 让用户知道答案来自哪份文档的哪个部分，可以溯源验证。
+
+**CitationItem 结构：**
+
+```python
+class CitationItem(BaseModel):
+    doc_id: str           # 文档 ID
+    source_file: str      # 文件名
+    snippet: str          # 文本片段
+    section_path: str     # 章节路径（如"第一章 总则"）
+    chunk_id: str         # 切块 ID
+```
+
+**上下文块构建：**
+
+```python
+def _build_context_chunks(candidates: list[dict[str, Any]]) -> list[str]:
+    chunks = []
+    for i, c in enumerate(candidates, start=1):
+        src = str(c.get("source_file", ""))
+        sec = str(c.get("section_path", ""))
+        ref = f"[{src} {sec}]" if sec else f"[{src} · 第{i}片段}]"
+        content = str(c.get("content", c.get("snippet", "")))
+        chunks.append(f"{ref} {content}")
+    return chunks
+```
+
+生成最终答案时，LLM 看到的格式：
+
+```
+[员工手册 第一章 总则] 本公司实行标准工时制...
+[员工手册 第三章 休假] 员工每年享有带薪年假...
+```
+
+### 7.7 Fallback 链路
+
+**什么时候触发 fallback：**
+1. 召回不足：检索结果少于 5 条
+2. 置信度不足：高置信结果少于 3 条
+
+**Fallback 顺序：**
+
+```
+1. Query Rewrite Retry（改写后重试检索）
+   ↓ 仍然不足
+2. Upscale（换更强的 embedding 模型重试，自动回退）
+   ↓ 仍然不足
+3. HyDE（生成假设答案再检索，仅限白名单场景）
+   ↓ 仍然不足
+4. Conservative Answer（返回保守回答"根据现有资料无法确定"）
+```
+
+### 7.8 ACL 权限过滤
+
+**VisibilityScope（可见范围）：**
+
+```python
+class VisibilityScope(str, Enum):
+    PUBLIC = "public"           # 所有人可见
+    DEPARTMENT = "department"   # 同部门可见
+    PRIVATE = "private"         # 仅上传者可见
+    PROJECT = "project"         # 同项目可见（暂未启用）
+```
+
+**过滤逻辑：**
+
+```python
+def build_acl_filter(user: CurrentUser) -> str:
+    conditions = [
+        f'visibility_scope == "public"',
+        f'(visibility_scope == "department" and department == "{user.department}")',
+        f'(visibility_scope == "private" and owner_id == "{user.user_id}")',
+    ]
+    return " or ".join(conditions)
+```
+
+**坑：** `project` scope 需要 `project_ids` 字段，当前用户模型里没有，所以暂时降级为"不启用"。
+
+---
+
+## 八、各模块详细设计
+
+### 8.1 `models`：数据模型
+
+**Pydantic 模型分类：**
+
+| 文件 | 模型类型 | 例子 |
+|---|---|---|
+| `domain.py` | 领域模型 | `IntentClassification`、`GraphBlueprint` |
+| `auth.py` | 认证模型 | `TokenPayload`、`CurrentUser` |
+| `knowledge.py` | 知识库模型 | `DocumentMetadata`、`ChunkMetadata` |
+| `knowledge_retrieval.py` | RAG 检索模型 | `CitationItem`、`RetrievalDebugTrace`、`KnowledgeAnswerPayload` |
+| `artifacts.py` | 前端卡片 | `WeatherArtifact`、`DateArtifact` |
+| `chat.py` | 对话模型 | `ChatMessage`、`ChatSession` |
+
+**`KnowledgeAnswerPayload`（新 RAG 链路返回结构）：**
+
+```python
+class KnowledgeAnswerPayload(BaseModel):
+    answer: str                           # 生成的答案文本
+    citations: list[CitationItem]        # 结构化引用（新格式）
+    retrieval_debug: RetrievalDebugTrace # 检索调试信息
+```
+
+兼容旧格式：同时保留 `draft_answer`、`sources`、`retrieved_docs` 字段。
+
+### 8.2 `chains`：语言链
+
+**Chain = PromptTemplate | LLM | OutputParser**
+
+| 文件 | 作用 | 关键技术 |
+|---|---|---|
+| `intent_chain.py` | 意图分类 | Few-shot prompt + `PydanticOutputParser` + utility 模型 |
+| `rag_chain.py` | RAG 检索 | `run_retrieval_pipeline()` 新链路 / `run_rag_chain()` 旧兼容 |
+| `grading_chain.py` | 检索评估 | LLM 判断检索结果是否足够回答用户问题 |
+| `planner_chain.py` | 写作规划 | 长文生成前先出大纲，再分段生成 |
+| `response_chain.py` | 最终答案生成 | 整合所有上下文，流式输出 |
+
+**`intent_chain.py` 的三层防御：**
+
+```python
+async def classify_intent(query: str) -> IntentClassification:
+    # 第一层：本地关键词 fast-path（~0ms）
+    local_result = _classify_by_local_keywords(query)
+    if local_result: return local_result
+    
+    # 第二层：短查询兜底（"在吗"→chitchat）
+    short_fallback = _short_query_chitchat_fallback(query)
+    if short_fallback: return short_fallback
+    
+    # 第三层：utility LLM 分类（~1-2s）
+    chain = prompt | llm | parser
+    result = await asyncio.wait_for(chain.ainvoke(...), timeout=1.5)
+```
+
+**为什么分三层：** 80% 的常见请求走第一层本地规则就搞定了，不用等 LLM。只有模糊的请求才走第三层。
+
+### 8.3 `nodes`：工作流节点
+
+**节点 = 纯函数，输入 state，输出新 state**
+
+| 文件 | 职责 | 输入 | 输出 |
+|---|---|---|---|
+| `intent_router_node.py` | 识别用户意图 | `query` | `intent`、`confidence`、`candidate_intents` |
+| `knowledge_rag_node.py` | 知识库检索 | `query`、`user` | `retrieved_docs`、`draft_answer`、`sources`、`citations` |
+| `grader_node.py` | 评估检索质量 | `query`、`sources`/`citations` | `relevant`、`retrieval_score` |
+| `web_search_node.py` | 联网搜索 | `query`、`client_ip` | `structured_data`、`sources`、`artifacts` |
+| `auth_check_node.py` | 权限校验 | `intent`、`current_user` | `permission_allowed`、`deny_message` |
+| `salary_query_node.py` | 查薪酬 | `target_user_id` | `structured_data` |
+| `personal_info_node.py` | 查个人信息 | `target_user_id` | `structured_data` |
+| `travel_booking_node.py` | 商旅预订 | `query` | `travel_info`、`structured_data` |
+| `planner_node.py` | 写作规划 | `query`、`intent` | `outline` |
+| `generate_node.py` | 生成答案 | 所有上下文 | `final_answer`、`artifacts` |
+| `hallucination_check_node.py` | 幻觉检查 | `final_answer`、`sources` | `grounded` |
+
+**`generate_node.py` 的多层 fallback：**
+
+```python
+async def generate_node(state: dict, runtime) -> dict:
+    # 1. 权限拒绝 → 直接返回拒绝理由
+    if state.get("deny_message"): ...
+    
+    # 2. 意图澄清 → 直接反问用户
+    if state.get("intent") == "clarify": ...
+    
+    # 3. 固定高频问答 → 直接返回预设答案
+    fixed_answer = _fixed_chitchat_answer(...)
+    if fixed_answer: ...
+    
+    # 4. 结构化业务结果 → 直接拼接文本
+    structured_answer = _structured_direct_answer(...)
+    if structured_answer: ...
+    
+    # 5. 最后才走 LLM 生成
+    final_answer = await stream_final_answer(...)
+```
+
+为什么分层？避免所有请求都进 LLM，减少 token 消耗和延迟。
+
+### 8.4 `services`：业务服务
+
+**服务 = 有状态或需要初始化的对象，通过工厂函数获取**
+
+| 服务 | 职责 |
+|---|---|
+| `knowledge_service.py` | 知识库 CRUD、索引重建 |
+| `knowledge_ingestion_service.py` | 文档上传、解析、切块、入库 |
+| `query_rewrite_service.py` | 查询改写、关键词提取 |
+| `rerank_service.py` | 检索结果重排序 |
+| `retrieval_debug_service.py` | 构建检索调试追踪 |
+| `retrieval_audit_service.py` | 权限审计日志、敏感查询脱敏 |
+| `auth_service.py` | 登录认证、token 管理 |
+| `business_db_service.py` | 业务数据库查询封装 |
+| `chat_service.py` | 对话历史管理 |
+| `weather_extractor.py` | 从搜索结果抽取结构化天气数据 |
+| `web_search_service.py` | Bocha API 搜索封装 |
+| `travel_service.py` | 商旅 API 调用 |
+
+**单例模式（工厂函数 + 缓存）：**
+
+```python
+@lru_cache
+def get_knowledge_service():
+    return KnowledgeService()
+```
+
+所有服务都通过 `get_xxx_service()` 获取，第一次创建，之后复用。
+
+### 8.5 `tools`：工具函数
+
+**Tool = 供 LangChain Agent 调用的函数**
+
+| 文件 | 功能 |
+|---|---|
+| `postgres_tool.py` | 查询 PostgreSQL 业务数据库 |
+| `personal_info_tool.py` | 查询员工个人信息 |
+| `travel_api_tool.py` | 调用商旅预订 API |
+
+### 8.6 `vectorstore`：向量存储
+
+**`milvus_client.py`：**
+
+封装 `pymilvus` 的连接、集合创建、向量插入、相似度搜索。
+
+```python
+from pymilvus import MilvusClient
+
+client = MilvusClient(uri="http://localhost:19530")
+client.search(
+    collection_name="enterprise_knowledge",
+    data=[[...embedding...]],
+    limit=5,
+    output_fields=["doc_id", "source_file", "snippet"],
+)
+```
+
+**坑：** pymilvus 2.6+ 支持稀疏向量，但 `langchain-milvus` 0.3.3 的 hybrid search API 可能不完整，所以 sparse 检索走本地 BM25 实现。
+
+### 8.7 `api/routes`：接口路由
+
+| 文件 | 接口 | 功能 |
+|---|---|---|
+| `chat.py` | POST /api/chat | 主对话接口，SSE 流式返回 |
+| `auth.py` | POST /api/auth/login | 登录，返回 JWT |
+| | POST /api/auth/refresh | 刷新 token |
+| `knowledge.py` | POST /api/knowledge/upload | 上传文档 |
+| | POST /api/knowledge/search | 知识库搜索（新 RAG 链路） |
+| | GET /api/knowledge/documents | 文档列表 |
+
+**SSE 路由示例：**
+
+```python
+@router.post("/chat")
+async def chat(request: ChatRequest, current_user: CurrentUser = Depends(get_current_user)):
+    streamer = SSEStreamer()
+    graph = get_office_assistant_graph()
+    
+    # 异步执行 LangGraph
+    asyncio.create_task(_run_graph(graph, request, streamer, current_user))
+    
+    # 返回 SSE 流
+    return StreamingResponse(streamer.iter_sse(), media_type="text/event-stream")
+```
+
+**关键技术点：**
+- `asyncio.create_task()`：在后台运行 LangGraph，不阻塞 SSE 返回。
+- `StreamingResponse`：FastAPI 的流式响应类，底层用 `starlette.streaming`。
+
+---
+
+## 九、如何跑通（从零启动）
+
+### 9.1 环境准备
+
+**系统要求：**
+- Python 3.11+
+- Milvus 向量数据库（本地用 Docker 启动）
+- Redis（可选，本地开发可以不开）
+
+**安装 Python 依赖：**
+
+```bash
+cd backend
+pip install -r requirements.txt
+```
+
+**启动 Milvus（Docker）：**
+
+```bash
+docker run -d --name milvus -p 19530:19530 -p 9091:9091 \
+  milvusdb/milvus:latest
+```
+
+### 9.2 配置文件
+
+创建 `backend/.env`：
+
+```bash
+# 应用基础
+APP_NAME=企业智能办公助手
+APP_PORT=8000
+APP_TIMEZONE=Asia/Shanghai
+
+# LLM（二选一，或两个都配）
+ANTHROPIC_API_KEY=your-anthropic-key
+ANTHROPIC_MODEL=claude-3-5-sonnet-latest
+OPENAI_API_KEY=your-openai-key
+OPENAI_MODEL=gpt-4o
+
+# Embedding（知识库需要）
+OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+
+# 数据库（本地开发可以留空，自动用 SQLite）
+# POSTGRES_HOST=localhost
+# POSTGRES_PORT=5432
+
+# 向量库
+MILVUS_HOST=localhost
+MILVUS_PORT=19530
+
+# 联网搜索（可选）
+# BOCHA_API_KEY=your-bocha-key
+```
+
+### 9.3 启动服务
+
+```bash
+cd backend
+python main.py
+```
+
+或：
+
+```bash
+cd backend
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+### 9.4 验证
+
+**检查接口文档：**
+
+```bash
+curl http://localhost:8000/api/health
+```
+
+**测试登录：**
+
+```bash
+curl -X POST http://localhost:8000/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"username":"li.wei","password":"RuiRui123!"}'
+```
+
+返回 JWT token。
+
+**测试对话（SSE）：**
+
+```bash
+curl -N -X POST http://localhost:8000/api/chat \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"query":"公司年假怎么休","session_id":"test-001"}'
+```
+
+**测试知识库搜索：**
+
+```bash
+curl -X POST http://localhost:8000/api/knowledge/search \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer <token>" \
+  -d '{"query":"差旅报销标准"}'
+```
+
+---
+
+## 十、已知坑与解决方案
+
+### 10.1 数据库层
+
+| 坑 | 现象 | 解决方案 |
+|---|---|---|
+| **SQLite 并发写入** | 多个请求同时写 SQLite，报 `database is locked` | SQLite 写是串行的，生产环境切 PostgreSQL；或加 `timeout` 参数重试 |
+| **PostgreSQL 连接泄漏** | 连接数耗尽，新请求连不上 | 用 `pool_pre_ping=True` 检测死连接；确保 `engine.dispose()` 在 finally 里调用 |
+| **SQLAlchemy 2.0 语法差异** | 1.x 的 `Query` API 在 2.0 不能用 | 用 `select()` + `Session.execute()`，或设 `future=True` 开启兼容模式 |
+
+### 10.2 LLM 层
+
+| 坑 | 现象 | 解决方案 |
+|---|---|---|
+| **LLM 超时** | 调用 OpenAI/Anthropic 卡死 | 设 `timeout` 参数（如 `asyncio.wait_for(..., timeout=8.0)`），超时后 fallback |
+| **Anthropic thinking 模式 400 错误** | `temperature` 不为 1 时开 thinking 报错 | 代码里强制 `temperature=1.0`（见 `llm.py` 第99行） |
+| **max_tokens 太小导致截断** | 长文生成到一半断了 | `anthropic_output_tokens` 默认设 4096（约 2700 中文字），不够再加大 |
+| **utility 模型不可用** | 某些供应商（如 MiniMax Coding Plan）只暴露主模型 | 留空 `*_utility_model` 时自动回退到主模型 |
+
+### 10.3 向量检索层
+
+| 坑 | 现象 | 解决方案 |
+|---|---|---|
+| **Milvus 连接断开** | 长时间没请求后，第一次搜索报错 | `pymilvus` 没有内置重连，需要在业务层 catch 异常后重建连接 |
+| **embedding 模型未配置** | 知识库无法向量化 | `OPENAI_EMBEDDING_MODEL` 留空时，系统降级到本地词法检索 |
+| **BM25 没有训练语料** | 第一次启动 sparse 检索结果为空 | 在 `rebuild_index()` 时同时构建 BM25 索引 |
+| **RRF 参数不当** | 融合后排名不合理 | `knowledge_rrf_rank_constant=60` 是论文推荐值，一般不用改 |
+
+### 10.4 流式输出层
+
+| 坑 | 现象 | 解决方案 |
+|---|---|---|
+| **SSE 连接中断** | 前端收不到后续消息 | 确保 `push_done()` 后 `push(None)`，`iter_sse()` 遇到 `None` 正确退出 |
+| **前端 spinner 卡死** | 节点抛异常后前端一直转圈 | `_with_status` 的 `finally` 里一定 `push_status(..., state="done")` |
+| **JSON 中文乱码** | SSE 里中文显示为 \uXXXX | `json.dumps(..., ensure_ascii=False)` |
+
+### 10.5 部署层
+
+| 坑 | 现象 | 解决方案 |
+|---|---|---|
+| **JWT 密钥泄露** | 用默认密钥部署，被伪造 token | 生产环境必须改 `jwt_secret_key` 和 `jwt_refresh_secret_key` 为随机长字符串 |
+| **.env 文件提交到 git** | 密钥泄露 | `.env` 已加入 `.gitignore`，不要手动添加 |
+| **Milvus 没启动** | 知识库搜索报错 | 启动脚本里加 Milvus 健康检查，或降级到纯 BM25 |
+| **CORS 配置不当** | 前端跨域请求被拦截 | `cors_origins` 里加前端实际域名，不要用 `*` |
+
+---
+
+## 十一、20 个 commit 拆分
+
+如果要从零实现这套后端，建议按这个顺序提交。每个 commit 独立可运行，方便回滚和 review。
+
+| # | Commit 标题（20字左右） | 内容 |
+|---|------------------------|------|
+| 1 | 初始化 FastAPI 项目与依赖配置 | 创建目录结构，`requirements.txt`，`main.py` 入口 |
+| 2 | 搭建 Pydantic 配置中心与环境管理 | `config.py` + `SettingsConfigDict` + `.env` 读取 |
+| 3 | 实现异步数据库连接与 SQLAlchemy | `database.py` + SQLite/PostgreSQL 双后端 |
+| 4 | 封装 Redis 缓存与会话管理 | Redis 连接封装（如需要） |
+| 5 | 接入 Milvus 向量数据库客户端 | `milvus_client.py` + 集合创建/搜索 |
+| 6 | 构建 LLM 多供应商抽象层 | `llm.py` + `get_chat_model()` + `get_utility_chat_model()` |
+| 7 | 实现 JWT 认证与安全中间件 | `security.py` + `middleware.py` + 全局异常处理 |
+| 8 | 设计 SSE 流式输出协议 | `streaming.py` + `SSEStreamer` + 事件类型定义 |
+| 9 | 定义 Pydantic 数据模型与领域对象 | `models/*.py` + `IntentClassification` + `GraphState` |
+| 10 | 实现意图识别链与三层路由策略 | `intent_chain.py` + 关键词 fast-path + LLM fallback |
+| 11 | 构建知识库文档解析与智能切分 | `ingestion/` + `unstructured` 解析 + tiktoken 计数切块 |
+| 12 | 实现混合检索与 RRF 排名融合 | `hybrid_retriever.py` + dense(Milvus) + sparse(BM25) + RRF |
+| 13 | 搭建重排序与查询改写服务 | `rerank_service.py` + `query_rewrite_service.py` |
+| 14 | 构建 ACL 权限与访问策略服务 | `access_policy_service.py` + `VisibilityScope` 过滤 |
+| 15 | 实现引用生成与答案构建链 | `citation_builder.py` + `response_chain.py` + 上下文拼接 |
+| 16 | 接入联网搜索与天气抽取服务 | `web_search_service.py` + `weather_extractor.py` + Bocha API |
+| 17 | 构建审计日志与调试追踪服务 | `retrieval_audit_service.py` + `retrieval_debug_service.py` |
+| 18 | 实现薪酬商旅个人信息业务节点 | `salary_query_node.py` + `personal_info_node.py` + `travel_booking_node.py` |
+| 19 | 编排 LangGraph 办公助手工作流 | `office_assistant_graph.py` + 条件路由 + 状态管理 |
+| 20 | 暴露 RESTful API 路由与集成测试 | `api/routes/*.py` + `pytest` 测试用例 |
+
+**依赖关系图：**
+
+```
+commit 1-2: 项目骨架 + 配置中心（所有后续都依赖）
+    ↓
+commit 3-5: 数据库层（SQLite/PostgreSQL + Milvus + Redis）
+    ↓
+commit 6-8: 核心服务（LLM + 安全 + 流式）
+    ↓
+commit 9: 数据模型
+    ↓
+commit 10-15: AI 核心（意图 + RAG 检索 + 改写 + 重排 + 引用）
+    ↓
+commit 16-17: 外部服务（搜索 + 审计）
+    ↓
+commit 18: 业务节点
+    ↓
+commit 19: 工作流编排
+    ↓
+commit 20: API 接口 + 测试
+```
+
+---
+
+**文档结束。**
+
+如有具体模块想深入了解，或想补充某个部分，继续往下看对应源码文件即可。
