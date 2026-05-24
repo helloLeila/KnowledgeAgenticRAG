@@ -1161,6 +1161,37 @@ class GraphState(TypedDict, total=False):
 
 `total=False` 表示所有字段都是可选的，节点可以只返回部分字段，LangGraph 会自动合并到状态中。
 
+**状态持久化（Checkpointer）：**
+
+```python
+# 编译时传入 checkpointer
+graph = builder.compile(checkpointer=InMemorySaver(), name="office_assistant_graph")
+```
+
+| Checkpointer 类型 | 存储位置 | 适用场景 |
+|---|---|---|
+| `InMemorySaver` | 内存 | 单机、开发环境、不要求持久化 |
+| `SqliteSaver` | SQLite 文件 | 小型部署、需要断点续传 |
+| `PostgresSaver` | PostgreSQL | 生产环境、多实例共享状态 |
+
+**这个项目用 `InMemorySaver` 的原因：** 对话状态只在单次请求内有效，不需要跨请求持久化。session 级别的历史由 `chat_service.py` 单独管理。
+
+**状态字段的生命周期：**
+
+```
+START:   session_id, query, current_user, client_ip（由路由层注入）
+         ↓
+intent_router_node:  +intent, +confidence, +candidate_intents
+         ↓
+knowledge_rag_node:  +retrieved_docs, +draft_answer, +sources
+         ↓
+grader_node:         +relevant, +retrieval_score
+         ↓
+generate_node:       +final_answer, +artifacts
+         ↓
+END:    所有字段随请求结束释放（InMemorySaver 不持久化）
+```
+
 ### 6.3 节点编排
 
 **图的构建过程：**
