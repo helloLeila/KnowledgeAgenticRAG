@@ -221,6 +221,20 @@ engine = create_engine(
 )
 ```
 
+**为什么选 Milvus（不选 pgvector / Pinecone / Qdrant / Weaviate）：**
+
+| 维度 | Milvus | pgvector | Pinecone | Qdrant | Weaviate |
+|---|---|---|---|---|---|
+| **部署方式** | 自建/Docker/K8s | PostgreSQL 扩展 | 全托管 SaaS | 自建/云 | 自建/云 |
+| **成本** | 低（开源免费） | 低（用现有 PG） | 高（按量计费） | 低（开源） | 中（开源+企业版） |
+| **数据规模** | 十亿级 | 百万级（PG 限制） | 十亿级 | 十亿级 | 亿级 |
+| **混合搜索** | 支持（dense + sparse） | 支持（但弱） | 支持 | 支持 | 支持 |
+| **元数据过滤** | 强（表达式引擎） | 中等 | 强 | 强 | 强 |
+| **与 LangChain 集成** | 官方支持 | 社区支持 | 官方支持 | 官方支持 | 官方支持 |
+| **国内访问** | 自建无问题 | 自建无问题 | 需代理 | 需代理 | 需代理 |
+
+**设计思路：** 这个项目需要本地开发（Docker 一键启动）、十亿级扩展能力、强元数据过滤（ACL 权限），Milvus 是最均衡的选择。pgvector 适合小型项目（数据量 < 100 万），Pinecone 适合不想运维的团队（但贵），Qdrant/Weaviate 也很好但国内网络不稳定。
+
 **官方文档**：
 - Pydantic: https://docs.pydantic.dev/latest/
 - SQLAlchemy: https://docs.sqlalchemy.org/en/20/
