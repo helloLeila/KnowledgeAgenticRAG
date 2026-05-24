@@ -583,6 +583,20 @@ app.add_exception_handler(Exception, global_exception_handler)
 - `lifespan=app_lifespan`：FastAPI 2.0 的生命周期上下文管理器，启动时执行初始化，关闭时执行清理。
 - `app.include_router()`：模块化注册路由，每个模块（chat/auth/knowledge）有自己的 router。
 
+**启动顺序：**
+
+```
+1. uvicorn 启动，加载 main.py
+2. 创建 FastAPI(app) 实例，触发 lifespan 启动阶段
+   ├── ensure_business_database()     创建 SQLite 样例数据
+   ├── get_business_database_service() 初始化业务数据库服务
+   ├── get_knowledge_service().rebuild_index() 重建知识库索引
+   └── logger.info("应用启动...")
+3. lifespan yield，开始接收 HTTP 请求
+4. 收到 SIGTERM / Ctrl+C，触发 lifespan 关闭阶段
+   └── logger.info("应用关闭...")
+```
+
 **官方文档**：https://fastapi.tiangolo.com/tutorial/bigger-applications/
 
 ### 5.2 `config.py`：配置中心
