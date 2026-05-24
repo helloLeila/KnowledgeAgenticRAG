@@ -1055,6 +1055,50 @@ class StreamEvent:
 | `error` | 错误信息 | 红色错误提示 |
 | `done` | 完成标记 | 停止接收 |
 
+**前端接收示例（JavaScript）：**
+
+```javascript
+const eventSource = new EventSource('/api/chat');
+// 实际项目中用 POST + fetch + ReadableStream，SSE 原生只支持 GET
+// 这里用 fetch + reader 模拟：
+
+const response = await fetch('/api/chat', {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json'},
+  body: JSON.stringify({query: '你好', session_id: '123'})
+});
+
+const reader = response.body.getReader();
+const decoder = new TextDecoder();
+
+while (true) {
+  const {done, value} = await reader.read();
+  if (done) break;
+
+  const chunk = decoder.decode(value);
+  // chunk 格式: "data: {...}\n\ndata: {...}\n\n"
+  const lines = chunk.split('\n\n');
+
+  for (const line of lines) {
+    if (line.startsWith('data: ')) {
+      const event = JSON.parse(line.slice(6));
+
+      if (event.type === 'token') {
+        appendText(event.content);        // 逐字显示
+      } else if (event.type === 'status') {
+        updateSpinner(event.step, event.state);  // 更新步骤状态
+      } else if (event.type === 'artifact') {
+        renderCard(event.artifact);       // 渲染天气/日期卡片
+      } else if (event.type === 'error') {
+        showError(event.message);         // 显示错误
+      } else if (event.type === 'done') {
+        closeStream();                    // 关闭连接
+      }
+    }
+  }
+}
+```
+
 **SSEStreamer 的使用流程：**
 
 ```python
