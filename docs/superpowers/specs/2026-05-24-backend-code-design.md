@@ -1653,6 +1653,34 @@ async def classify_intent(query: str) -> IntentClassification:
 
 **节点 = 纯函数，输入 state，输出新 state**
 
+**节点异常处理策略：**
+
+```python
+# 模式 1：内部捕获，返回降级结果
+async def web_search_node(state: dict) -> dict:
+    try:
+        result = await search_service.search(query)
+    except TimeoutError:
+        return {"structured_data": {"web_search_failed": True, "message": "搜索超时"}}
+    except Exception:
+        return {"structured_data": {"web_search_failed": True, "message": "搜索不可用"}}
+
+# 模式 2：抛出异常，由外层统一处理
+async def knowledge_rag_node(state: dict) -> dict:
+    payload = await run_retrieval_pipeline(query, user=user)
+    # 如果 pipeline 内部报错，直接抛出，LangGraph 不会自动 catch
+    # 需要在 api/routes 层用 try/except 包裹 graph.invoke()
+```
+
+**超时配置：**
+
+| 节点 | 超时 | 配置项 |
+|---|---|---|
+| 意图分类 | 1.5 秒 | `UTILITY_CLASSIFIER_TIMEOUT_SECONDS` |
+| 知识库检索 | 8 秒 | `BOCHA_TIMEOUT_SECONDS`（联网搜索） |
+| 答案生成 | 60 秒 | LLM 模型层面 timeout |
+| 整体对话 | 120 秒 | FastAPI 路由层 timeout |
+
 | 文件 | 职责 | 输入 | 输出 |
 |---|---|---|---|
 | `intent_router_node.py` | 识别用户意图 | `query` | `intent`、`confidence`、`candidate_intents` |
