@@ -113,6 +113,34 @@ pip install httpx==0.28.1 socksio==1.0.0 python-multipart==0.0.27
 - **State（状态）**：整个图共享的数据字典，每个节点读写这个字典。
 - **Checkpointer**：状态持久化，支持断点续传。
 
+**LangChain 生态关系图：**
+
+```
+langchain (核心框架)
+    ├── langchain-core (基础抽象：BaseChatModel、PromptTemplate、OutputParser)
+    ├── langchain-openai (OpenAI 集成)
+    ├── langchain-anthropic (Anthropic 集成)
+    ├── langchain-milvus (Milvus 向量存储集成)
+    ├── langchain-community (社区组件)
+    └── langgraph (工作流编排，依赖 langchain-core)
+```
+
+**版本兼容性：**
+- `langchain` 1.x 和 `langchain-core` 0.3.x 是配套版本，不能混用不同大版本。
+- `langchain-openai` 1.2.x 要求 `openai` SDK 1.x，不能用 openai 0.x。
+- `langchain-milvus` 0.3.x 要求 `pymilvus` 2.4+，这个项目用的是 2.6.12。
+- `langgraph` 1.1.x 要求 `langchain-core` 0.3.x。
+
+**安装命令：**
+
+```bash
+pip install langchain==1.2.17 langchain-core
+pip install langchain-openai==1.2.1 langchain-anthropic==1.2.0
+pip install langchain-milvus==0.3.3 langchain-community==0.4.1
+pip install langgraph==1.1.10 langsmith==0.8.1
+pip install openai==2.35.0 tiktoken==0.12.0
+```
+
 **官方文档**：
 - LangChain: https://python.langchain.com/docs/introduction/
 - LangGraph: https://langchain-ai.github.io/langgraph/concepts/
