@@ -83,6 +83,20 @@ pip install httpx==0.28.1 socksio==1.0.0 python-multipart==0.0.27
 - `uvicorn[standard]` 包含 `uvloop`（Cython 实现的事件循环）和 `websockets` 库，性能比标准 `uvicorn` 好。
 - httpx 0.28+ 改了一些内部 API，如果后续升级要注意 `Client` 的关闭方式。
 
+**为什么选 FastAPI（不选 Django/Flask/Spring Boot）：**
+
+| 维度 | FastAPI | Django | Flask | Spring Boot |
+|---|---|---|---|---|
+| **异步原生支持** | 是，`async def` 直接可用 | 3.1+ 支持但不彻底 | 需额外插件 | 是，`CompletableFuture` / Virtual Threads |
+| **自动 API 文档** | 自动生成 OpenAPI/Swagger | 需 drf-yasg 等插件 | 需 flasgger 等插件 | 需 springdoc-openapi |
+| **类型校验** | Pydantic 集成，自动校验请求体 | 需手动写 forms/serializers | 需 marshmallow 等 | Bean Validation |
+| **性能（benchmark）** | 约 18k req/s | 约 2k req/s | 约 5k req/s | 约 15k req/s |
+| **生态成熟度** | 较新但增长快 | 极成熟，插件多 | 轻量，扩展多 | 极成熟，企业首选 |
+| **启动速度** | 秒级 | 秒级 | 秒级 | 10秒+ |
+| **Python 学习曲线** | 中 | 高（概念多） | 低 | N/A（Java） |
+
+**设计思路：** 这个项目核心是 AI 对话，IO 密集型（等 LLM 返回），需要原生异步。FastAPI 的 `async` + `Pydantic` 组合最贴合。Django 太重，Flask 异步弱，Spring Boot 需要维护两套语言栈。
+
 **官方文档**：https://fastapi.tiangolo.com/
 
 ### 2.2 AI / LLM 层
