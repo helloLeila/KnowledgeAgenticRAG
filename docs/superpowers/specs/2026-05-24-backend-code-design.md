@@ -155,6 +155,20 @@ pip install langgraph==1.1.10 langsmith==0.8.1
 pip install openai==2.35.0 tiktoken==0.12.0
 ```
 
+**为什么选 LangChain + LangGraph（不选 LlamaIndex / 原生 API / Dify）：**
+
+| 维度 | LangChain + LangGraph | LlamaIndex | 原生 OpenAI SDK | Dify |
+|---|---|---|---|---|
+| **抽象层次** | 中等（Chain + Graph 编排） | 高（专注 RAG 索引） | 低（直接调 API） | 高（低代码平台） |
+| **工作流编排** | LangGraph 支持循环、条件分支 | 支持，但偏 RAG 场景 | 无，需自研 | 可视化编排 |
+| **多模型切换** | 一行代码换供应商 | 支持 | 每个供应商写一套 | 配置界面切换 |
+| **生态插件** | 极丰富（100+ 集成） | 丰富（专注数据加载） | 无 | 中等 |
+| **学习曲线** | 中（概念多但文档全） | 中 | 低 | 低 |
+| **可控性** | 高（代码级控制） | 高 | 最高 | 中（受平台限制） |
+| **适用场景** | 复杂多步骤 AI 应用 | 知识库问答 | 简单调用 | 快速原型 |
+
+**设计思路：** 这个项目需要意图分类 → 权限检查 → 检索 → 评估 → 可能重试的复杂工作流，LangGraph 的 StateGraph + Conditional Edge 是最贴合的。LlamaIndex 更偏数据索引，原生 SDK 需要自己写状态机，Dify 适合快速搭 demo 但不够灵活。
+
 **官方文档**：
 - LangChain: https://python.langchain.com/docs/introduction/
 - LangGraph: https://langchain-ai.github.io/langgraph/concepts/
