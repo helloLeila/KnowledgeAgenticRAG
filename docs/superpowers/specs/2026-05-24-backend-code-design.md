@@ -738,6 +738,41 @@ connection.execute(text("SELECT * FROM employees WHERE user_id = :user_id"), {"u
 
 这个项目是 demo 级别，表结构简单（就两张表：employees、payroll_records），直接写 SQL 更直观。如果是复杂业务，应该用 ORM 的 `declarative_base` + `Session` 模式。
 
+**连接池配置（生产环境必配）：**
+
+```python
+# SQLAlchemy 2.0 连接池参数
+create_engine(
+    database_url,
+    future=True,
+    pool_size=5,              # 常驻连接数
+    max_overflow=10,          # 峰值时额外开的连接数
+    pool_timeout=30,          # 等连接的最大秒数
+    pool_recycle=3600,        # 连接多久回收一次（防数据库端超时断开）
+    pool_pre_ping=True,       # 用之前 ping 一下，死连接自动重连
+)
+```
+
+**SQLite 的限制：**
+- 不支持多线程写入（写操作串行）。
+- 没有连接池概念（`poolclass=NullPool`）。
+- 生产环境必须切 PostgreSQL。
+
+**异步数据库（预留扩展）：**
+
+```python
+# SQLAlchemy 2.0 异步模式（当前项目未使用，但已预留）
+from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
+
+async_engine = create_async_engine(
+    "postgresql+asyncpg://user:pass@localhost/db",
+    future=True,
+)
+
+async with AsyncSession(async_engine) as session:
+    result = await session.execute(select(Employees))
+```
+
 **SQLite vs PostgreSQL 切换逻辑：**
 
 ```python
