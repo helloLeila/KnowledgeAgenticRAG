@@ -795,6 +795,22 @@ create_engine(
 )
 ```
 
+**为什么选 PostgreSQL（不选 MySQL / MongoDB / SQLite）：**
+
+| 维度 | PostgreSQL | MySQL | MongoDB | SQLite |
+|---|---|---|---|---|
+| **关系型** | 是 | 是 | 否（文档型） | 是（文件型） |
+| **JSON 支持** | JSONB（原生、可索引） | JSON（8.0+，较弱） | 原生（就是 JSON） | 无 |
+| **扩展能力** | pgvector、全文检索等 | 较少 | 无（本身灵活） | 无 |
+| **并发性能** | 高 | 高 | 高 | 低（写串行） |
+| **运维复杂度** | 中 | 低 | 中 | 极低 |
+| **Python 驱动** | psycopg/asyncpg 极成熟 | PyMySQL 稳定 | pymongo 稳定 | 内置 |
+| **适用场景** | 复杂查询、JSON 数据 | 传统 Web、LAMP 栈 | 非结构化、快速迭代 | 本地、测试、嵌入式 |
+
+**设计思路：** 这个项目业务数据简单（两张表），但知识库元数据需要 JSONB 存储（文档权限、标签等）。PostgreSQL 的 JSONB 可以像普通字段一样查询和建索引，MySQL 的 JSON 功能弱一些。MongoDB 适合非结构化数据但 JOIN 弱。SQLite 只用于本地开发。
+
+**为什么 SQLite 也留着：** 本地开发零配置，`python main.py` 直接跑，不需要装 PostgreSQL。`business_db_backend="auto"` 自动判断：有 PG 配置就连 PG，没有就降级到 SQLite。
+
 **SQLite 的限制：**
 - 不支持多线程写入（写操作串行）。
 - 没有连接池概念（`poolclass=NullPool`）。
