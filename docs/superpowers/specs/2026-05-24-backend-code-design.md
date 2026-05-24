@@ -878,6 +878,31 @@ if enable_thinking and settings.anthropic_thinking_budget > 0:
 - `max_tokens`：thinking + 答案的总上限，必须严格大于 `budget_tokens`。
 - 意图分类、grading 等需要确定性 JSON 输出的链路**不开 thinking**。
 
+**模型选择决策树：**
+
+```
+开始
+  ↓
+配了 ANTHROPIC_API_KEY？
+  ├─ 是 → 配了 ANTHROPIC_UTILITY_MODEL？
+  │         ├─ 是 → 主模型用 anthropic_model，utility 用 anthropic_utility_model
+  │         └─ 否 → utility 回退到 anthropic_model
+  └─ 否 → 配了 OPENAI_API_KEY？
+            ├─ 是 → 主模型用 openai_model，utility 用 openai_utility_model
+            └─ 否 → LLM 不可用，所有链路 fallback
+```
+
+**供应商对比：**
+
+| 维度 | OpenAI | Anthropic |
+|---|---|---|
+| **主模型** | GPT-4o | Claude 3.5 Sonnet |
+| **Utility 模型** | GPT-4o-mini | Claude 3.5 Haiku |
+| **Thinking** | 不支持 | Claude 3.7+ 支持 extended thinking |
+| **Embedding** | text-embedding-3-small | 不提供 |
+| **国内访问** | 需代理或 Azure | 需代理或 MiniMax 网关 |
+| **价格（相对）** | 中等 | 较贵（但 reasoning 能力强） |
+
 **官方文档**：
 - ChatOpenAI: https://python.langchain.com/docs/integrations/chat/openai/
 - ChatAnthropic: https://python.langchain.com/docs/integrations/chat/anthropic/
