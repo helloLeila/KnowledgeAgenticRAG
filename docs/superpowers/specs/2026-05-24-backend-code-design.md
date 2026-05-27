@@ -1200,6 +1200,94 @@ result = sorted(items, key=lambda x: x["score"])
 
 ---
 
+### 3.17 `isinstance()` / `hasattr()` / 切片 / 解包赋值
+
+**项目中的代码：**
+
+```python
+# backend/app/nodes/knowledge_rag_node.py
+if user is not None and not isinstance(user, CurrentUser):
+    user = None
+
+# backend/app/chains/planner_chain.py
+content = result.content if hasattr(result, "content") else str(result)
+
+# backend/app/chains/response_chain.py
+if isinstance(chunk_content, list):
+    ...
+elif isinstance(chunk_content, str):
+    ...
+```
+
+**`isinstance(obj, type)`：** 判断对象是否是指定类型（或其子类）。比 `type(obj) == type` 更好，因为它支持继承。
+
+```python
+class Animal: pass
+class Dog(Animal): pass
+
+d = Dog()
+isinstance(d, Dog)      # True
+isinstance(d, Animal)   # True（继承链上的父类也认）
+type(d) == Animal       # False（直接比较类型，不考虑继承）
+```
+
+**`hasattr(obj, name)`：** 判断对象是否有某个属性。
+
+```python
+class Person:
+    name = "张三"
+
+p = Person()
+hasattr(p, "name")      # True
+hasattr(p, "age")       # False
+```
+
+**切片（Slicing）：**
+
+```python
+items = [0, 1, 2, 3, 4, 5]
+
+items[0:3]      # [0, 1, 2]      从索引 0 到 2（不含 3）
+items[:3]       # [0, 1, 2]      从头开始到索引 2
+items[3:]       # [3, 4, 5]      从索引 3 到末尾
+items[-2:]      # [4, 5]         最后两个
+items[::2]      # [0, 2, 4]      每隔一个取一个
+items[::-1]     # [5, 4, 3, 2, 1, 0]  反转
+```
+
+**解包赋值（Unpacking）：**
+
+```python
+# 同时赋值多个变量
+a, b = 1, 2
+
+# 交换变量（不用临时变量）
+a, b = b, a
+
+# 解压列表
+dense, sparse = results  # results 是长度为 2 的列表/元组
+
+# 用 * 收集剩余元素
+first, *rest = [1, 2, 3, 4]  # first=1, rest=[2, 3, 4]
+```
+
+**类比：**
+- Java：`obj instanceof Type`、`obj.getClass().getDeclaredField("name") != null`、数组没有内置切片（要用 `Arrays.copyOfRange`）。
+- JavaScript：`typeof obj === "string"`、`"name" in obj`、数组 `.slice(start, end)`、解构赋值 `const [a, b] = arr`。
+
+**官方说法：**
+- isinstance: "Return True if the object argument is an instance of the classinfo argument." —— https://docs.python.org/zh-cn/3/library/functions.html#isinstance
+- hasattr: "The arguments are an object and a string. The result is True if the string is the name of one of the object's attributes." —— https://docs.python.org/zh-cn/3/library/functions.html#hasattr
+
+**🌟 问答题：**
+1. `isinstance(d, Animal)` 和 `type(d) == Animal` 有什么区别？（答案：isinstance 考虑继承链，子类实例也返回 True；type 直接比较类型，不考虑继承）
+2. `hasattr(result, "content")` 的作用？（答案：判断 result 对象是否有 content 属性，有就取，没有就转字符串）
+3. `items[-2:]` 是什么意思？（答案：取列表最后两个元素）
+4. `a, b = b, a` 在 Python 里是怎么工作的？（答案：Python 先计算右边，打包成元组，再解压给左边，所以不需要临时变量）
+5. 项目中 `isinstance` 主要用来做什么？（答案：类型检查和安全降级，如检查 state["user"] 是否是 CurrentUser 类型）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
