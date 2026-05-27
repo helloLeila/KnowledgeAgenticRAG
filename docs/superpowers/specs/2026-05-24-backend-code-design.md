@@ -485,6 +485,46 @@ def f(x: str | None) -> list[int]:
 
 ---
 
+### 3.5 `from __future__ import annotations`
+
+**项目中的代码：**
+
+```python
+# backend/app/core/config.py
+from __future__ import annotations
+
+class Settings:
+    def copy(self) -> Settings:   # 类内部引用自己，不报错
+        return Settings()
+```
+
+**是什么：** 让类型注解变成**字符串形式的延迟解析**。没有这个导入，类内部引用自己会报 `NameError: name 'Settings' is not defined`。
+
+**为什么需要：** Python 是逐行解释执行的。执行到 `-> Settings` 时，`class Settings:` 还没定义完，所以找不到 `Settings` 这个名字。`__future__` 把注解存成字符串，等整个类定义完再解析。
+
+**类比：**
+- Java：编译器能先扫一遍所有类定义，再开始编译方法体，所以不会出现"向前引用"问题。
+- TypeScript：类型在编译时擦除，运行时不存在，所以没有这个问题。
+
+**所有 `__future__` 导入的作用：**
+
+| 导入 | 作用 | 在哪个版本成为默认 |
+|------|------|------------------|
+| `annotations` | 延迟解析类型注解 | Python 3.14（计划中） |
+| `print_function` | 把 `print` 变成函数 | Python 3.0 |
+| `division` | `/` 做真除法，`//` 做整除 | Python 3.0 |
+
+**官方说法：** "The annotations future statement instructs the Python interpreter to treat all annotations as strings. This enables forward references." —— https://docs.python.org/zh-cn/3/library/__future__.html
+
+**🌟 问答题：**
+1. 为什么类内部 `def copy(self) -> Settings:` 需要 `from __future__ import annotations`？（答案：Python 逐行执行，到 `-> Settings` 时类还没定义完，会报 NameError）
+2. 这个导入让注解变成什么形式？（答案：字符串形式的延迟解析，等类定义完再解析）
+3. Java 为什么没有这个问题？（答案：Java 编译器先扫一遍所有类定义，再编译方法体）
+4. `from __future__` 是什么意思？（答案：启用未来版本的特性，让当前代码兼容未来语法）
+5. 如果不用 `__future__`，怎么解决向前引用？（答案：用字符串 `'Settings'` 代替 `Settings`，或从 `typing` 导入 `Self`）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
