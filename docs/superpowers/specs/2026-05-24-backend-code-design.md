@@ -584,6 +584,62 @@ assert s1 is s2      # is 比较的是内存地址，True 表示是同一个对�
 
 ---
 
+### 3.7 `@classmethod`、`@staticmethod`、`@property`
+
+**项目中的代码：**
+
+```python
+# backend/app/core/config.py
+class Settings(BaseSettings):
+    @classmethod
+    def settings_customise_sources(cls, ...):
+        # cls 是类本身，不是实例
+        return (init_settings, dotenv_settings, env_settings)
+```
+
+**是什么：**
+- `@classmethod`：类方法，第一个参数是类本身 `cls`，不是实例 `self`。
+- `@staticmethod`：静态方法，不需要 `self` 或 `cls`，和普通函数一样，只是挂在类名下。
+- `@property`：把方法变成属性访问，调用时不用加括号。
+
+**三者对比：**
+
+| 装饰器 | 第一个参数 | 调用方式 | 类比 Java |
+|--------|-----------|----------|-----------|
+| 普通方法 | `self`（实例） | `obj.method()` | 实例方法 |
+| `@classmethod` | `cls`（类） | `Class.method()` 或 `obj.method()` | `static` 方法（但第一个参数是 Class） |
+| `@staticmethod` | 无 | `Class.method()` 或 `obj.method()` | `static` 方法 |
+| `@property` | `self` | `obj.attr`（不加括号） | getter 方法 |
+
+**`@property` 示例：**
+
+```python
+class Circle:
+    def __init__(self, radius):
+        self.radius = radius
+
+    @property
+    def area(self):
+        return 3.14 * self.radius ** 2
+
+c = Circle(5)
+print(c.area)   # 不用括号，像访问属性一样。输出 78.5
+```
+
+**官方说法：**
+- classmethod: "Transform a method into a class method. A class method receives the class as implicit first argument." —— https://docs.python.org/zh-cn/3/library/functions.html#classmethod
+- staticmethod: "Transform a method into a static method. A static method does not receive an implicit first argument." —— https://docs.python.org/zh-cn/3/library/functions.html#staticmethod
+- property: "Return a property attribute." —— https://docs.python.org/zh-cn/3/library/functions.html#property
+
+**🌟 问答题：**
+1. `@classmethod` 的第一个参数叫什么？代表什么？（答案：`cls`，代表类本身，不是实例）
+2. `@staticmethod` 和 `@classmethod` 的核心区别是什么？（答案：staticmethod 没有隐式第一个参数，classmethod 有 `cls`）
+3. `@property` 的作用是什么？（答案：把方法变成属性，调用时不用加括号）
+4. Java 里的 `static` 方法更接近 Python 的 `@classmethod` 还是 `@staticmethod`？（答案：`@staticmethod`，因为 Java static 方法不能访问类的非静态成员）
+5. `settings_customise_sources` 为什么用 `@classmethod` 而不是 `@staticmethod`？（答案：因为方法内部需要访问 `cls` 来调用类级别的配置）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
