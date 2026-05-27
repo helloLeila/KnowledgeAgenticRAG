@@ -703,6 +703,47 @@ async def app_lifespan(app: FastAPI):
 
 ---
 
+### 3.9 `yield` 同步生成器
+
+**是什么：** `yield` 让函数变成"生成器"——每次 `yield` 一个值后暂停，下次从暂停处继续。不像 `return` 那样一次返回全部然后结束。
+
+**同步生成器示例：**
+
+```python
+def read_large_file(path):
+    with open(path, 'r') as f:
+        for line in f:
+            yield line.strip()  # 每次 yield 一行，不一次性读入内存
+
+# 使用：
+for line in read_large_file('big.txt'):
+    print(line)  # 内存里只有一行
+```
+
+**yield vs return 对比：**
+
+| 特性 | return | yield |
+|------|--------|-------|
+| 调用次数 | 一次 | 多次 |
+| 函数状态 | 执行完销毁 | 暂停保留，下次继续 |
+| 返回值 | 一个对象 | 一个可迭代序列 |
+| 内存占用 | 一次性返回全部 | 流式产出，省内存 |
+
+**类比：**
+- Java：`Stream.iterator()` 或 `Iterable<T>` 接口。
+- JavaScript：生成器函数 `function*() { yield ... }`。
+
+**官方说法：** "Generators are a simple and powerful tool for creating iterators. They are written like regular functions but use the yield statement whenever they want to return data." —— https://docs.python.org/zh-cn/3/tutorial/classes.html#generators
+
+**🌟 问答题：**
+1. `yield` 和 `return` 的核心区别？（答案：yield 暂停保留状态，可以多次产出；return 结束函数，一次返回）
+2. 生成器的内存优势是什么？（答案：流式产出，不需要一次性把所有结果放在内存里）
+3. 怎么判断一个函数是生成器？（答案：函数体里用了 `yield`）
+4. 生成器可以用 `for` 循环遍历吗？（答案：可以，生成器是可迭代对象）
+5. 生成器遍历完一次后，还能再遍历吗？（答案：不能，生成器是一次性的，需要重新调用函数创建新的生成器）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
