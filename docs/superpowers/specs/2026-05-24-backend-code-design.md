@@ -799,6 +799,61 @@ async for chunk in streamer.iter_sse():
 
 ---
 
+### 3.11 `lambda` 匿名函数
+
+**项目中的代码：**
+
+```python
+# backend/app/core/logging.py
+redacted = PHONE_PATTERN.sub(
+    lambda match: f"{match.group(0)[:3]}****{match.group(0)[-4:]}",
+    message
+)
+
+# backend/app/services/history_service.py
+sessions.sort(key=lambda item: item["updated_at"], reverse=True)
+
+# backend/app/chains/intent_chain.py
+intent, hit_words, fallbacks = max(matches, key=lambda item: len(item[1]))
+```
+
+**是什么：** `lambda` 创建匿名函数——没有名字、只能写一行表达式、不能写语句（如 `if` 块、`for` 循环）。适合作为简单回调传给其他函数。
+
+**lambda 语法：**
+
+```python
+lambda 参数: 表达式
+
+# 等价于：
+def 匿名函数(参数):
+    return 表达式
+```
+
+**项目中三种典型用法：**
+
+| 用法 | 代码 | 作用 |
+|------|------|------|
+| `sorted()` / `max()` 的 `key` | `max(matches, key=lambda item: len(item[1]))` | 告诉 `max` 按什么标准比较 |
+| `sort()` 的 `key` | `sessions.sort(key=lambda item: item["updated_at"])` | 告诉 `sort` 按哪个字段排序 |
+| 正则替换的回调 | `re.sub(lambda match: ...)` | 每次匹配到时，调用 lambda 生成替换文本 |
+
+**类比：**
+- Java：`Comparator.comparing(item -> item.getUpdatedAt())` 或 lambda 表达式 `(a, b) -> ...`。
+- JavaScript：箭头函数 `item => item.updated_at`。
+
+**⚠️ 注意：** lambda 只能写一行表达式。如果逻辑复杂，应该用 `def` 定义普通函数。
+
+**官方说法：** "Lambda expressions (sometimes called lambda forms) are used to create anonymous functions. The expression lambda parameters: expression yields a function object." —— https://docs.python.org/zh-cn/3/reference/expressions.html#lambda
+
+**🌟 问答题：**
+1. `lambda` 和 `def` 的核心区别？（答案：lambda 是匿名、只能写一行表达式；def 有名字、可以多行、可以写语句）
+2. `sessions.sort(key=lambda item: item["updated_at"])` 是什么意思？（答案：按每个元素的 `updated_at` 字段排序）
+3. `max(matches, key=lambda item: len(item[1]))` 返回什么？（答案：返回 `matches` 中第 2 个元素长度最大的那个项）
+4. lambda 里能写 `for` 循环吗？（答案：不能，lambda 只能包含一个表达式）
+5. 这个项目里 `lambda` 主要用在哪些场景？（答案：`sort`/`max` 的 `key` 参数、正则替换的回调函数）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
