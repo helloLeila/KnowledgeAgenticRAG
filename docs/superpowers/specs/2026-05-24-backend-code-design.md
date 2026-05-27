@@ -997,6 +997,70 @@ f(1, 2, 3, a=4, b=5)
 
 ---
 
+### 3.14 列表推导式 / 字典推导式 / 生成器表达式
+
+**项目中的代码：**
+
+```python
+# backend/app/nodes/generate_node.py
+source_lines = "\n".join(
+    f"{item['source_file']} 第{item['page_num']}段：{item['snippet']}"
+    for item in state["sources"]
+)
+
+# backend/app/services/business_db_service.py
+return [dict(row) for row in rows]
+
+# backend/app/chains/intent_chain.py
+hit_words = [word for word in keywords if word.lower() in query.lower()]
+```
+
+**是什么：** 用一行代码创建列表/字典/生成器，比 `for` 循环更简洁。
+
+**三种推导式对比：**
+
+```python
+# 列表推导式 [表达式 for 变量 in 可迭代对象 if 条件]
+result = [x * 2 for x in range(5)]           # [0, 2, 4, 6, 8]
+result = [x for x in range(10) if x % 2 == 0]  # [0, 2, 4, 6, 8]
+
+# 字典推导式 {键表达式: 值表达式 for ...}
+result = {x: x**2 for x in range(5)}         # {0: 0, 1: 1, 2: 4, 3: 9, 4: 16}
+
+# 生成器表达式 (表达式 for 变量 in ...)
+result = (x * 2 for x in range(1000000))     # 不占用内存，按需生成
+```
+
+**推导式 vs for 循环：**
+
+```python
+# for 循环写法（4 行）
+hit_words = []
+for word in keywords:
+    if word.lower() in query.lower():
+        hit_words.append(word)
+
+# 列表推导式写法（1 行）
+hit_words = [word for word in keywords if word.lower() in query.lower()]
+```
+
+**类比：**
+- Java：`list.stream().map(x -> x * 2).filter(x -> x > 0).collect(Collectors.toList())`
+- JavaScript：`array.map(x => x * 2).filter(x => x > 0)`
+
+**⚠️ 注意：** 推导式适合简单逻辑。如果逻辑复杂（多层嵌套、多个条件），用普通 `for` 循环可读性更好。
+
+**官方说法：** "List comprehensions provide a concise way to create lists. Common applications are to make new lists where each element is the result of some operations applied to each member of another sequence." —— https://docs.python.org/zh-cn/3/tutorial/datastructures.html#list-comprehensions
+
+**🌟 问答题：**
+1. `[x for x in range(10) if x % 2 == 0]` 的结果是什么？（答案：`[0, 2, 4, 6, 8]`）
+2. 列表推导式和生成器表达式的区别？（答案：列表推导式一次性生成全部结果存在内存；生成器表达式按需生成，省内存）
+3. `[dict(row) for row in rows]` 是什么意思？（答案：把 rows 里每一行转成字典，组成一个列表）
+4. 字典推导式的语法是什么？（答案：`{键: 值 for 变量 in 可迭代对象}`）
+5. 推导式里可以嵌套 `for` 吗？（答案：可以，但不推荐，可读性差）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
