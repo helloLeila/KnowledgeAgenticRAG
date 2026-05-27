@@ -744,6 +744,61 @@ for line in read_large_file('big.txt'):
 
 ---
 
+### 3.10 `async for` / 异步生成器
+
+**项目中的代码：**
+
+```python
+# backend/app/core/streaming.py
+async def iter_sse(self):
+    while True:
+        event = await self._queue.get()
+        if event is None:
+            break
+        body = {"type": event.type, "data": event.data}
+        yield f"data: {json.dumps(body, ensure_ascii=False)}\n\n"
+```
+
+**是什么：** 异步生成器 = 生成器 + 异步。`async def` 里用了 `yield`，调用方用 `async for` 遍历。每次 `await` 挂起等待新数据，不阻塞事件循环。
+
+**逐行拆解：**
+
+```python
+async def iter_sse(self):           # async：异步函数
+    while True:                     # 无限循环
+        event = await self._queue.get()  # await：挂起等待队列有新数据
+        if event is None:           # None 是哨兵值，表示"结束"
+            break
+        yield f"data: ...\n\n"      # yield：产出一段 SSE 数据，暂停
+```
+
+**调用方：**
+
+```python
+async for chunk in streamer.iter_sse():
+    # 每次收到一个 chunk，立即发给客户端
+    await websocket.send(chunk)
+```
+
+**类比：**
+- Java：`AsyncIterator<T>` 或 Kotlin 的 `Flow`。
+- JavaScript：`async function*() { yield ... }` + `for await (const x of gen())`。
+
+**为什么 SSE 必须用异步生成器：**
+- 如果用同步生成器，`yield` 时不能 `await`，无法挂起等待队列数据。
+- 异步生成器可以在 `yield` 之间 `await`，完美配合 `asyncio.Queue`。
+
+**官方说法：** "An asynchronous generator function is a coroutine that returns an asynchronous generator iterator. It is defined using async def and uses yield to produce values." —— https://docs.python.org/zh-cn/3/reference/expressions.html#asynchronous-generator-functions
+
+**🌟 问答题：**
+1. 异步生成器和同步生成器的区别？（答案：异步生成器里可以用 `await`，调用方用 `async for`）
+2. `event is None` 为什么要 `break`？（答案：None 是哨兵值，表示数据发送完毕）
+3. 调用异步生成器用什么语句？（答案：`async for x in gen():`）
+4. 为什么 `iter_sse()` 必须写成异步生成器，不能写成普通生成器？（答案：因为里面要 `await self._queue.get()`，普通生成器不能 await）
+5. `yield` 在异步生成器里会阻塞事件循环吗？（答案：不会，yield 只是暂停当前协程，事件循环可以去执行其他协程）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
