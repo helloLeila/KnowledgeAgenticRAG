@@ -525,6 +525,65 @@ class Settings:
 
 ---
 
+### 3.6 `@lru_cache` 缓存装饰器
+
+**项目中的代码：**
+
+```python
+# backend/app/core/config.py
+from functools import lru_cache
+
+@lru_cache
+def get_settings() -> Settings:
+    if os.getenv("TONGTONG_TESTING") == "1":
+        settings = Settings(_env_file=None)
+    else:
+        settings = Settings()
+    settings.ensure_directories()
+    settings.apply_runtime_env()
+    return settings
+```
+
+**是什么：** `@lru_cache` 是 "Least Recently Used Cache" 的缩写。它记住函数的输入参数和返回值，下次用同样参数调用时，直接返回缓存，不执行函数体。
+
+**逐行拆解：**
+
+```python
+@lru_cache                      # 装饰器：给 get_settings 加缓存能力
+                                # 第一次调用：执行函数体，创建对象，记住结果
+                                # 第二次及以后：直接返回记住的结果，0 开销
+def get_settings() -> Settings: # 定义函数
+    ...
+    return settings              # 返回配置对象
+
+# 调用时：
+s1 = get_settings()  # 第一次：执行函数体，耗时约 10ms
+s2 = get_settings()  # 第二次：直接返回缓存，耗时约 0.001ms
+assert s1 is s2      # is 比较的是内存地址，True 表示是同一个对象
+```
+
+**类比：**
+- Java：`@Cacheable`（Spring）或 Guava 的 `CacheLoader`。
+- JavaScript：手动用 `Map` 做 memoization。
+
+**这个项目里用了 `@lru_cache` 的函数：**
+- `get_settings()`：避免重复解析 `.env` 文件。
+- `get_chat_model()`：避免重复创建 LLM 客户端。
+- `get_office_assistant_graph()`：避免重复编译 LangGraph。
+
+**缓存大小限制：** 默认 `maxsize=128`，缓存最近 128 个不同的参数组合。对于无参数函数（如 `get_settings()`），永远只缓存 1 个结果。
+
+**官方说法：** "Decorator to wrap a function with a memoizing callable that saves up to the maxsize most recent calls." —— https://docs.python.org/zh-cn/3/library/functools.html#functools.lru_cache
+
+**🌟 问答题：**
+1. `@lru_cache` 的作用是什么？（答案：缓存函数结果，相同参数直接返回缓存，避免重复执行）
+2. `assert s1 is s2` 为 True 说明什么？（答案：两个变量指向内存中的同一个对象）
+3. 这个项目里哪些函数用了 `@lru_cache`？（答案：get_settings、get_chat_model、get_office_assistant_graph）
+4. `@lru_cache` 默认缓存多少个不同的参数组合？（答案：128 个）
+5. 如果函数参数是可变对象（如 `list`），`@lru_cache` 能工作吗？（答案：不能，因为 list 不能作为字典的键，会报 TypeError）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
