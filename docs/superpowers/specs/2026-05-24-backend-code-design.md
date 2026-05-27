@@ -281,195 +281,60 @@ pip install python-jose==3.5.0 passlib==1.7.4
 
 ## 三、Python 语法特性清单
 
-这个项目用了不少 Python 进阶语法，如果你从 Java/JS 转过来，可能不熟悉。下面是逐个讲解。
+这个项目用了不少 Python 进阶语法，如果你从 Java/JS 转过来，可能不熟悉。下面是逐个讲解。每个语法点都附带：项目中的真实代码、逐行拆解、类比 Java/JS、官方说法、问答题。
 
-### 3.1 异步编程：`async` / `await`
+---
+
+> 正在逐个添加中...
+
+
+---
+
+### 3.1 `async` / `await` 异步函数
+
+**项目中的代码：**
 
 ```python
+# backend/app/nodes/web_search_node.py
 async def web_search_node(state: dict) -> dict:
-    result = await get_web_search_service().search(query)
+    query = str(state["query"]).strip()
+    search_query = await _augment_weather_query(query, state.get("client_ip"))
+    result = await get_web_search_service().search(effective_query)
     return {"structured_data": result}
 ```
 
-**是什么：** `async def` 定义异步函数，函数内部用 `await` 挂起等待 IO 操作（比如网络请求），期间 CPU 可以去干别的。
+**是什么：** `async def` 定义异步函数，函数内部用 `await` 挂起等待 IO 操作（网络请求、数据库查询、文件读写）。挂起期间，事件循环（event loop）可以去执行其他协程，不会阻塞线程。
 
 **类比：**
-- Java：`CompletableFuture` 或 `virtual threads`（Java 21）
-- JS：`async function` + `await`
+- Java：`CompletableFuture.supplyAsync()` 或 Java 21 的 `virtual threads`。
+- JavaScript：`async function` + `await`，几乎一模一样。
 
-**为什么用：** LLM 调用、数据库查询、网络请求都是 IO 密集型的，用异步可以让一个线程同时处理多个请求，不用为每个请求开一个线程。
+**为什么用：** LLM 调用（等 OpenAI/Anthropic 回包）、数据库查询、网络搜索都是 IO 密集型的。同步代码要等上一个请求回来才能发下一个；异步代码可以一个线程同时处理成百上千个请求。
 
 **同步 vs 异步对比：**
 
 ```python
-# 同步写法：等 3 个 LLM 调用，一个接一个，总耗时 = 3 × 单次耗时
-result1 = llm.invoke("问题1")   # 阻塞 2 秒
+# 同步写法：3 个 LLM 调用串行，总耗时 = 3 × 2 秒 = 6 秒
+result1 = llm.invoke("问题1")   # 阻塞 2 秒，线程啥也干不了
 result2 = llm.invoke("问题2")   # 阻塞 2 秒
 result3 = llm.invoke("问题3")   # 阻塞 2 秒
-# 总计 6 秒
 
-# 异步写法：3 个调用同时发出去，总耗时 ≈ 单次耗时
-result1 = await llm.ainvoke("问题1")   # 挂起，不阻塞
-result2 = await llm.ainvoke("问题2")   # 挂起，不阻塞
-result3 = await llm.ainvoke("问题3")   # 挂起，不阻塞
-# 如果并行发：总计 ≈ 2 秒
-
-# 真正的并行（asyncio.gather）
-results = await asyncio.gather(
-    llm.ainvoke("问题1"),
-    llm.ainvoke("问题2"),
-    llm.ainvoke("问题3"),
-)
+# 异步写法：3 个调用同时发出去，总耗时 ≈ 2 秒
+result1 = await llm.ainvoke("问题1")   # 挂起，线程去处理其他请求
+result2 = await llm.ainvoke("问题2")   # 挂起
+result3 = await llm.ainvoke("问题3")   # 挂起
 ```
 
-**在这个项目里：** 几乎所有节点函数都是 `async def`，因为都要等 LLM 返回。
+**⚠️ 注意：** 上面第二段代码虽然用了 `await`，但仍然是**串行**的（一个完了才下一个）。真正的并行要用 `asyncio.gather`，见 3.2 节。
 
-### 3.2 类型注解：`: int`、`| None`、`list[str]`
+**官方说法：** "The async def syntax is used to define a native coroutine. The await keyword is used to pass control back to the event loop." —— https://docs.python.org/zh-cn/3/library/asyncio-task.html
 
-```python
-def get_chat_model(*, temperature: float = 0.1, tags: Sequence[str] | None = None) -> BaseChatModel | None:
-```
-
-**是什么：** 给变量/参数/返回值加类型标记。Python 是动态类型语言，这些注解**不会**在运行时检查，是给 IDE（如 VSCode/PyCharm）和类型检查工具（如 `mypy`）看的。
-
-**类比：**
-- Java：方法签名里的类型声明
-- TypeScript：`: type` 语法
-
-**【高频】关键符号逐行拆解：**
-
-```python
-def get_chat_model(
-    *,                           # (*) 后面的参数必须用名字传，不能按位置传
-    temperature: float = 0.1,    # (temperature: float) 这个参数必须是浮点数
-                                 # (= 0.1) 如果不传，默认是 0.1
-    tags: Sequence[str] | None = None,  # (Sequence[str]) 可以是列表、元组等"序列"
-                                        # (| None) 或者可以是 None（空值）
-                                        # (= None) 默认就是 None
-) -> BaseChatModel | None:       # (-> ...) 表示这个函数"返回"什么类型
-                                 # (BaseChatModel | None) 返回聊天模型，或者 None
-```
-
-| 符号 | 读法 | 含义（括号里是大白话） |
-|---|---|---|
-| `: int` | 冒号 int | 这个变量/参数必须是整数（像 Java 的 `int x`） |
-| `\| None` | 或 None | 可以是前面的类型，也可以是空值（像 Java 的 `Optional<Integer>`） |
-| `list[str]` | 字符串列表 | 一个列表，里面每个元素都是字符串（像 Java 的 `List<String>`） |
-| `dict[str, Any]` | 字符串键任意值字典 | 字典的键是字符串，值可以是任何东西（像 Java 的 `Map<String, Object>`） |
-| `-> dict` | 返回字典 | 函数执行完后，返回一个字典（像 Java 方法的返回值类型） |
-
-**官方说法（Python 文档）：** "Type hints are a syntax for indicating the type of a value within your Python code. They are not enforced by the Python runtime, but can be used by third-party tools such as type checkers, IDEs, linters, etc." —— https://docs.python.org/3/library/typing.html
-
-**在这个项目里：** 几乎所有函数都有类型注解，这是 Pydantic 项目的基础风格。Pydantic 会在运行时**真正检查**这些类型（不像普通 Python 只给 IDE 看）。
-
-**【测试题】**
-1. `def f(x: int | None) -> str:` 中，`x` 可以传什么类型？（答案在上方表格）
-2. `list[str]` 在 Java 里对应什么？（答案：上方类比列）
-3. Python 类型注解在运行时会不会报错？（答案：不会，但 Pydantic 会检查）
-
-### 3.3 `from __future__ import annotations`
-
-```python
-from __future__ import annotations
-
-class Settings:
-    def copy(self) -> Settings:   # 类内部引用自己，不报错
-        return Settings()
-```
-
-**是什么：** 让类型注解变成**字符串形式的延迟解析**。没有这个，类内部引用自己会报 `NameError`。
-
-**类比：**
-- Java：编译器能先扫一遍所有类定义，所以不会出现"向前引用"问题。
-- TypeScript：类型在编译时擦除，运行时不存在。
-
-**为什么用：** Python 是逐行解释执行的，执行到 `-> Settings` 时类还没定义完。`__future__` 把注解存成字符串，等类定义完再解析。
-
-### 3.4 装饰器
-
-| 装饰器 | 作用 | 类比 Java |
-|---|---|---|
-| `@classmethod` | 类方法，第一个参数是类本身 `cls` | `static` 方法 + `ClassName.class` |
-| `@staticmethod` | 静态方法，不需要 `self` 或 `cls` | `static` 方法 |
-| `@property` | 把方法变成属性访问 | getter 方法 |
-| `@lru_cache` | 缓存函数结果 | `@Cacheable` |
-| `@dataclass` | 自动生成 `__init__`、`__repr__`、`__eq__` | Lombok `@Data` |
-| `@asynccontextmanager` | 异步上下文管理器 | `AutoCloseable` |
-| `@contextmanager` | 同步上下文管理器 | `AutoCloseable` |
-
-**`@lru_cache` 在这个项目里的用法：**
-
-```python
-@lru_cache
-def get_settings() -> Settings:
-    ...
-```
-
-第一次调用时创建 `Settings` 对象，之后同样参数直接返回缓存结果。这个项目里 `get_settings()`、`get_chat_model()`、`get_office_assistant_graph()` 都用了它，避免重复初始化。
-
-**【高频】`@lru_cache` 逐行拆解：**
-
-```python
-@lru_cache                      # (@lru_cache) 装饰器：记住这个函数的返回结果
-def get_settings() -> Settings: # (def) 定义一个函数
-    if os.getenv("TONGTONG_TESTING") == "1":
-        settings = Settings(_env_file=None)  # 测试时不读 .env
-    else:
-        settings = Settings()    # (Settings()) 创建配置对象（会读 .env 文件）
-    settings.ensure_directories() # 确保目录存在
-    settings.apply_runtime_env()  # 把配置同步到环境变量
-    return settings              # (return) 返回配置对象
-
-# 调用时：
-s1 = get_settings()  # 第一次：执行函数体，创建对象，缓存结果
-s2 = get_settings()  # 第二次：直接返回缓存，不执行函数体，0 开销
-assert s1 is s2      # (is) 两个变量指向同一个对象，True
-```
-
-**【测试题】**
-1. `@lru_cache` 的作用是什么？（答案：缓存函数结果，避免重复执行）
-2. `@classmethod` 和 `@staticmethod` 的区别？（答案：classmethod 第一个参数是类 cls，staticmethod 没有 self/cls）
-3. 这个项目里哪些函数用了 `@lru_cache`？（答案：get_settings、get_chat_model、get_office_assistant_graph）
-
-### 3.5 其他关键语法
-
-**`yield`（生成器）：**
-
-```python
-async def iter_sse(self):
-    while True:
-        event = await self._queue.get()
-        if event is None:
-            break
-        yield f"data: {json.dumps(body)}\n\n"
-```
-
-类比 Java：`Stream` 的 `iterator()` 或 Kotlin 的 `suspend sequence`。
-
-**`\|` 管道操作符（LangChain 专用）：**
-
-```python
-chain = prompt | llm | parser
-```
-
-这是 LangChain 自己定义的操作符，不是 Python 标准语法。意思是：先运行 `prompt`，输出传给 `llm`，再传给 `parser`。
-
-**`*` 强制关键字参数：**
-
-```python
-def get_chat_model(*, temperature: float = 0.1, streaming: bool = False):
-```
-
-`*` 后面的参数必须用关键字传：`get_chat_model(temperature=0.5)`，不能 `get_chat_model(0.5)`。防止参数顺序搞错。
-
-**`**` 解包字典：**
-
-```python
-client_kwargs = {"api_key": settings.openai_api_key}
-return ChatOpenAI(**client_kwargs, model=settings.openai_model)
-```
-
-`**client_kwargs` 把字典展开成关键字参数，等价于 `ChatOpenAI(api_key=..., model=...)`。
+**🌟 问答题：**
+1. `async def` 定义的函数调用时，前面必须加什么关键字？（答案：`await`，只能在另一个 `async def` 函数里调用）
+2. `await` 挂起时，线程是去睡觉了吗？（答案：不是，线程去执行其他协程了）
+3. 这个项目里为什么要用 `async`？（答案：LLM 调用、网络搜索都是 IO 密集型，异步可以让一个线程同时处理多个请求）
+4. `await` 后面可以跟同步函数吗？（答案：不可以，只能跟 `async def` 定义的协程、或返回 `Awaitable` 的对象）
+5. 异步函数不写 `return`，返回什么？（答案：`None`，和同步函数一样）
 
 ---
 
