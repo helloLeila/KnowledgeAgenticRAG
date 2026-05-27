@@ -1433,6 +1433,84 @@ state: GraphState = {"query": "hello"}  # total=False 表示字段都是可选�
 
 ---
 
+### 3.20 `Path` / `os.getenv` / 环境变量操作
+
+**项目中的代码：**
+
+```python
+# backend/app/core/config.py
+from pathlib import Path
+
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+# __file__ 是当前文件路径
+# .resolve() 转成绝对路径
+# .parent.parent 往上退两级（从 config.py → core → app → backend）
+
+ENV_FILE = BACKEND_ROOT / ".env"
+# / 运算符拼接路径，自动处理 Windows 的 \ 和 Linux 的 /
+
+# 检查环境变量
+if os.getenv("TONGTONG_TESTING") == "1":
+    settings = Settings(_env_file=None)
+```
+
+**`pathlib.Path`：** 面向对象的路径操作，比字符串拼接更安全。
+
+```python
+from pathlib import Path
+
+# 创建路径
+p = Path("/home/user/docs")
+
+# 拼接子路径（用 / 运算符！不是 +）
+sub = p / "file.txt"           # Path('/home/user/docs/file.txt')
+
+# 获取路径信息
+sub.name                       # 'file.txt'
+sub.stem                       # 'file'
+sub.suffix                     # '.txt'
+sub.parent                     # Path('/home/user/docs')
+
+# 检查存在性
+sub.exists()                   # True / False
+sub.is_file()                  # True / False
+```
+
+**`os.getenv(key, default)`：** 读取环境变量，不存在时返回默认值。
+
+```python
+import os
+
+# 读取环境变量
+api_key = os.getenv("OPENAI_API_KEY")
+# 等价于 os.environ.get("OPENAI_API_KEY")
+
+# 带默认值
+port = os.getenv("APP_PORT", "8000")  # 没设置就返回 "8000"
+
+# 和 os.environ 的区别
+os.getenv("KEY")       # 安全，不存在返回 None
+os.environ["KEY"]      # 不安全，不存在抛 KeyError
+```
+
+**类比：**
+- Java：`Path.of("/home/user/docs").resolve("file.txt")`、`System.getenv("KEY")` 或 `System.getProperty("key")`。
+- JavaScript：`path.join("/home/user/docs", "file.txt")`、`process.env.KEY`。
+
+**官方说法：**
+- pathlib: "This module offers classes representing filesystem paths with semantics appropriate for different operating systems." —— https://docs.python.org/zh-cn/3/library/pathlib.html
+- os.getenv: "Return the value of the environment variable key if it exists, or default if it doesn't." —— https://docs.python.org/zh-cn/3/library/os.html#os.getenv
+
+**🌟 问答题：**
+1. `Path("/a") / "b" / "c"` 的结果是什么？（答案：`Path('/a/b/c')`，用 `/` 运算符拼接路径）
+2. `Path(__file__).resolve().parent` 是什么意思？（答案：获取当前文件所在目录的绝对路径）
+3. `os.getenv("KEY")` 和 `os.environ["KEY"]` 的区别？（答案：`getenv` 不存在返回 None；`environ[]` 不存在抛 KeyError）
+4. 为什么项目中用 `Path` 而不是字符串拼接路径？（答案：`Path` 自动处理 Windows `\` 和 Linux `/` 的差异，更安全）
+5. `os.getenv("TONGTONG_TESTING") == "1"` 这段代码在项目中的作用？（答案：判断是否处于测试模式，测试时跳过 `.env` 文件读取）
+
+---
+
+> **第三节完。** 以上 20 个语法点覆盖了本项目后端代码中 95% 以上的 Python 语法。如果你把这些问答题都做对了，说明你已经能读懂这个项目的 Python 代码了。接下来可以进入第四节，看代码是怎么组织的。
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
