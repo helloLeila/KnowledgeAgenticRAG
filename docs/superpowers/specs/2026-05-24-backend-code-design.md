@@ -1288,6 +1288,64 @@ first, *rest = [1, 2, 3, 4]  # first=1, rest=[2, 3, 4]
 
 ---
 
+### 3.18 `__init__.py` 与模块导入系统
+
+**项目中的结构：**
+
+```
+backend/app/
+├── __init__.py          # 空文件，标记这是一个 Python 包
+├── main.py              # 可以直接运行
+├── core/
+│   ├── __init__.py      # 可能导出了一些公共接口
+│   ├── config.py        # 定义 get_settings()
+│   └── ...
+└── nodes/
+    ├── __init__.py      # 空文件
+    ├── intent_router_node.py
+    └── ...
+```
+
+**是什么：** `__init__.py` 是一个特殊文件，告诉 Python"这个目录是一个包（package），可以导入"。没有这个文件，Python 不会把目录当成模块来导入（Python 3.3+ 有隐式命名空间包，但显式 `__init__.py` 仍是最佳实践）。
+
+**导入方式：**
+
+```python
+# 绝对导入（项目中最常用）
+from app.core.config import get_settings
+from app.nodes.intent_router_node import intent_router_node
+
+# 相对导入（同包内使用）
+from .config import get_settings      # 当前包的 config 模块
+from ..models.auth import CurrentUser  # 父包的 models.auth 模块
+```
+
+**`__init__.py` 的作用不只是标记包：**
+
+```python
+# backend/app/core/__init__.py
+from .config import get_settings
+from .llm import get_chat_model
+
+# 这样外部可以简写：
+from app.core import get_settings   # 不用写 from app.core.config import ...
+```
+
+**类比：**
+- Java：`package com.example.app;` + `import com.example.app.Config;`。Java 靠目录结构和 `package` 声明，Python 靠 `__init__.py` 和 `import`。
+- JavaScript：`export { ... } from './config.js'` + `import { getSettings } from './config.js'`。
+
+**官方说法：** "The __init__.py files are required to make Python treat directories containing the file as packages. This prevents directories with a common name, such as string, unintentionally hiding valid modules that occur later on the module search path." —— https://docs.python.org/zh-cn/3/tutorial/modules.html#packages
+
+**🌟 问答题：**
+1. `__init__.py` 的作用是什么？（答案：标记目录是一个 Python 包，可以被导入）
+2. `from app.core.config import get_settings` 中 `app.core.config` 是什么？（答案：模块路径，`app/core/config.py` 文件）
+3. 相对导入 `from .config import get_settings` 里的点 `.` 是什么意思？（答案：当前包）
+4. Python 3.3+ 没有 `__init__.py` 也能导入吗？（答案：可以，隐式命名空间包，但有 `__init__.py` 是最佳实践）
+5. 为什么 `__init__.py` 可以是空的？（答案：它的主要作用是标记包，内容可选；有内容时可以简化外部导入路径）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
