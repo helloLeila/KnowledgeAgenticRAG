@@ -1061,6 +1061,78 @@ hit_words = [word for word in keywords if word.lower() in query.lower()]
 
 ---
 
+### 3.15 `f-string` 格式化 / 三元表达式
+
+**项目中的代码：**
+
+```python
+# backend/app/nodes/generate_node.py
+prefix = f"你最近一期（{month}）的薪酬信息：" if month else "你最近一期的薪酬信息："
+
+# backend/app/nodes/web_search_node.py
+body = "，".join(details) if details else "天气信息待确认"
+
+# backend/app/nodes/web_search_node.py
+temp_text = f"最低气温 {report.temp_low_c}°C"
+```
+
+**`f-string`（格式化字符串字面量）：**
+
+```python
+name = "张三"
+age = 30
+
+# f-string：在字符串前加 f，大括号里直接写变量或表达式
+message = f"姓名：{name}，年龄：{age}，明年{age + 1}岁"
+# 结果："姓名：张三，年龄：30，明年31岁"
+```
+
+**三种字符串格式化方式对比：**
+
+| 方式 | 示例 | 推荐度 |
+|------|------|--------|
+| f-string | `f"Hello {name}"` | ⭐⭐⭐ 最推荐，可读性最好 |
+| `%` 格式化 | `"Hello %s" % name` | ⭐ 老旧，不推荐 |
+| `.format()` | `"Hello {}".format(name)` | ⭐⭐ 较灵活，但比 f-string 啰嗦 |
+
+**三元表达式：**
+
+```python
+# 语法：值1 if 条件 else 值2
+result = "是" if x > 0 else "否"
+
+# 等价于：
+if x > 0:
+    result = "是"
+else:
+    result = "否"
+```
+
+**项目中三元表达式的典型用法：**
+
+```python
+# 有值就用，没值给默认值
+body = "，".join(details) if details else "天气信息待确认"
+
+# 根据条件选不同的字符串
+prefix = f"（{month}）" if month else ""
+```
+
+**类比：**
+- Java：`String.format("Hello %s", name)` 或 `"Hello %s".formatted(name)`（Java 15+）。三元：`condition ? "是" : "否"`。
+- JavaScript：模板字符串 `` `Hello ${name}` ``。三元：`condition ? "是" : "否"`。
+
+**官方说法：** "Formatted string literals (also called f-strings for short) let you include the value of Python expressions inside a string by prefixing the string with f or F." —— https://docs.python.org/zh-cn/3/reference/lexical_analysis.html#f-strings
+
+**🌟 问答题：**
+1. `f"结果：{x + y}"` 中大括号里可以写什么？（答案：变量、表达式、函数调用，几乎任何 Python 表达式）
+2. 三元表达式 `a if cond else b` 中，什么时候返回 `a`，什么时候返回 `b`？（答案：`cond` 为真返回 `a`，否则返回 `b`）
+3. `"，".join(details) if details else "默认"` 是什么意思？（答案：如果 details 非空，用逗号连接；否则返回"默认"）
+4. f-string 和 `.format()` 哪个更快？（答案：f-string 更快，因为它在编译时解析）
+5. Java 的三元表达式 `cond ? a : b` 和 Python 的 `a if cond else b` 顺序一样吗？（答案：不一样！Python 是 `真值 if 条件 else 假值`，Java 是 `条件 ? 真值 : 假值`）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
