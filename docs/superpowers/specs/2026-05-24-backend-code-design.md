@@ -338,6 +338,61 @@ result3 = await llm.ainvoke("问题3")   # 挂起
 
 ---
 
+### 3.2 `asyncio.gather` 并行调用
+
+**项目中的代码：**
+
+```python
+# backend/app/services/retrieval_pipeline.py（示意）
+import asyncio
+
+dense_results, sparse_results = await asyncio.gather(
+    dense_retriever.search(query),    # 向量检索（约 100ms）
+    sparse_retriever.search(query),   # BM25 检索（约 50ms）
+)
+```
+
+**是什么：** `asyncio.gather(*aws)` 同时启动多个协程，等**全部**完成后返回结果列表。总耗时 = 最慢的那个协程的耗时，而不是加起来。
+
+**串行 vs 并行对比：**
+
+```python
+# 串行：总耗时 = 100ms + 50ms = 150ms
+dense = await dense_retriever.search(query)
+sparse = await sparse_retriever.search(query)
+
+# 并行：总耗时 = max(100ms, 50ms) = 100ms
+dense, sparse = await asyncio.gather(
+    dense_retriever.search(query),
+    sparse_retriever.search(query),
+)
+```
+
+**类比：**
+- Java：`CompletableFuture.allOf(future1, future2).join()`
+- JavaScript：`Promise.all([promise1, promise2])`
+
+**异常处理：** `gather` 默认是"一失败全失败"（`return_exceptions=False`）。如果其中一个协程抛异常，整个 `gather` 立刻抛异常。可以设 `return_exceptions=True` 让它把异常当成结果返回，不中断其他协程。
+
+```python
+results = await asyncio.gather(
+    task1(),
+    task2(),
+    return_exceptions=True,  # task2 抛异常也不会影响 task1
+)
+```
+
+**官方说法：** "Run awaitable objects in the aws sequence concurrently. If any awaitable in aws is a coroutine, it is automatically scheduled as a Task." —— https://docs.python.org/zh-cn/3/library/asyncio-task.html#asyncio.gather
+
+**🌟 问答题：**
+1. `asyncio.gather` 和串行写多个 `await` 有什么区别？（答案：`gather` 是并行启动，总耗时等于最慢的；串行是逐个执行，总耗时相加）
+2. `gather` 里有一个协程抛异常，默认会怎样？（答案：整个 `gather` 立刻抛异常，其他未完成的协程被取消）
+3. 怎么让 `gather` 不"一失败全失败"？（答案：设 `return_exceptions=True`）
+4. 这个项目里哪里可以用 `gather` 优化？（答案：dense 检索和 sparse 检索可以并行执行）
+5. `gather` 返回的结果顺序和传入顺序一致吗？（答案：一致，第 1 个参数的结果在第 1 个位置）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
