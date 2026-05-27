@@ -393,6 +393,51 @@ results = await asyncio.gather(
 
 ---
 
+### 3.3 类型注解：`: int`、`-> dict`
+
+**项目中的代码：**
+
+```python
+# backend/app/core/config.py
+def get_settings() -> Settings:
+    ...
+
+# backend/app/nodes/intent_router_node.py
+async def intent_router_node(state: dict) -> dict:
+    ...
+```
+
+**是什么：** 给变量、参数、返回值加类型标记。Python 是动态类型语言，这些注解**不会**在运行时检查，是给 IDE（VSCode/PyCharm）和类型检查工具（如 `mypy`）看的。
+
+**逐行拆解：**
+
+```python
+def get_settings() -> Settings:
+#   ^^^^^^^^^^^^   ^^^^^^^^^^^^
+#   函数名          返回值类型：这个函数执行完后，返回一个 Settings 对象
+
+async def intent_router_node(state: dict) -> dict:
+#                             ^^^^^^^^^^      ^^^^
+#                             参数名: 类型     返回值类型
+```
+
+**类比：**
+- Java：`Settings getSettings()` —— 方法签名里的返回值类型。
+- TypeScript：`function getSettings(): Settings` —— 几乎一样。
+
+**⚠️ 重要：** Python 的类型注解在运行时**不会报错**。`def f(x: int)` 你传字符串进去也能跑。但 Pydantic 会在运行时**真正检查**（因为 Pydantic 用反射读取注解并强制校验）。
+
+**官方说法：** "Type hints are a syntax for indicating the type of a value within your Python code. They are not enforced by the Python runtime, but can be used by third-party tools such as type checkers, IDEs, linters, etc." —— https://docs.python.org/zh-cn/3/library/typing.html
+
+**🌟 问答题：**
+1. `def f(x: int) -> str:` 中，`x` 可以传字符串吗？运行时会报错吗？（答案：可以传，Python 运行时不会报错；但 mypy 或 Pydantic 会检查出来）
+2. `-> dict` 在 Java 里对应什么？（答案：方法签名最后的返回类型，如 `Map<String, Object> methodName()`）
+3. 类型注解是给谁看的？（答案：IDE、类型检查工具如 mypy、Pydantic 运行时校验）
+4. 这个项目为什么几乎所有函数都有类型注解？（答案：Pydantic 项目的基础风格，配合 IDE 自动补全和类型检查）
+5. `async def` 前面可以不加类型注解吗？（答案：可以，注解是可选的，但项目规范要求加）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
