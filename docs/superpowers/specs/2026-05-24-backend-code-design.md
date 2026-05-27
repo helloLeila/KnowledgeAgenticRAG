@@ -438,6 +438,53 @@ async def intent_router_node(state: dict) -> dict:
 
 ---
 
+### 3.4 联合类型：`str | None`、`list[str]`
+
+**项目中的代码：**
+
+```python
+# backend/app/core/llm.py
+def get_chat_model(*, temperature: float = 0.1, tags: Sequence[str] | None = None) -> BaseChatModel | None:
+
+# backend/app/nodes/web_search_node.py
+async def _augment_weather_query(query: str, client_ip: str | None) -> str | None:
+```
+
+**是什么：** `|` 表示"或者"，`str | None` 意思是"字符串或者 None"。`list[str]` 意思是"字符串列表"。
+
+**符号拆解表：**
+
+| 符号 | 读法 | 含义 | 类比 Java |
+|------|------|------|-----------|
+| `str \| None` | str 或 None | 可以是字符串，也可以是空值 | `Optional<String>` |
+| `list[str]` | 字符串列表 | 列表里每个元素都是字符串 | `List<String>` |
+| `dict[str, Any]` | 字符串键任意值字典 | 键是字符串，值不限 | `Map<String, Object>` |
+| `tuple[int, str]` | 整数和字符串的元组 | 固定长度，第 1 个是 int，第 2 个是 str | 没有直接对应，接近 `Pair<Integer, String>` |
+
+**为什么用 `|` 而不是 `Optional`：** Python 3.10+ 引入了 `X | Y` 语法，比 `Optional[X]` 更简洁直观。这个项目用 Python 3.11+，所以可以用新语法。
+
+```python
+# 老写法（Python 3.9 及之前）
+from typing import Optional, List
+ def f(x: Optional[str]) -> List[int]:
+     ...
+
+# 新写法（Python 3.10+）
+def f(x: str | None) -> list[int]:
+    ...
+```
+
+**官方说法：** "The union type operator | was introduced in Python 3.10. It enables cleaner type hint syntax." —— https://docs.python.org/zh-cn/3/library/typing.html#typing.Union
+
+**🌟 问答题：**
+1. `str | None` 在 Java 里对应什么类型？（答案：`Optional<String>`）
+2. `list[str]` 在旧版 Python 里怎么写？（答案：`from typing import List; List[str]`）
+3. `dict[str, Any]` 中 `Any` 是什么意思？（答案：可以是任何类型）
+4. 为什么这个项目用 `str | None` 而不是 `Optional[str]`？（答案：Python 3.10+ 新语法更简洁，项目用 Python 3.11+）
+5. `BaseChatModel | None` 作为返回值，调用方应该怎么处理？（答案：需要判断返回值是否为 None，如 `if model is not None:`）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
