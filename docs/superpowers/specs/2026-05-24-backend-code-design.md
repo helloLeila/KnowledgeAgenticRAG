@@ -854,6 +854,82 @@ def 匿名函数(参数):
 
 ---
 
+### 3.12 `try` / `except` / `finally` / `raise`
+
+**项目中的代码：**
+
+```python
+# backend/app/core/security.py
+try:
+    payload = jwt.decode(token, settings.jwt_secret_key, algorithms=[settings.jwt_algorithm])
+except jwt.ExpiredSignatureError as exc:
+    raise ValueError("访问令牌已过期") from exc
+except jwt.JWTError as exc:
+    raise ValueError("访问令牌无效") from exc
+```
+
+**是什么：** 异常处理机制。`try` 块里放可能出错的代码；`except` 捕获特定异常并处理；`finally` 里的代码无论是否出错都会执行；`raise` 主动抛异常。
+
+**异常链 `raise ... from ...`：**
+
+```python
+try:
+    payload = jwt.decode(...)
+except jwt.ExpiredSignatureError as exc:
+    raise ValueError("访问令牌已过期") from exc
+    # 效果：保留原始异常信息，同时抛出一个更友好的新异常
+```
+
+**不加 `from` vs 加 `from`：**
+
+```python
+# 不加 from：原始异常信息丢失
+except Exception as exc:
+    raise ValueError("出错了")        # 只看到 ValueError，不知道原始是什么
+
+# 加 from：保留异常链
+except Exception as exc:
+    raise ValueError("出错了") from exc  # 看到 ValueError，也能追溯到原始异常
+```
+
+**类比：**
+- Java：`try { ... } catch (Exception e) { throw new RuntimeException("msg", e); } finally { ... }`
+- JavaScript：`try { ... } catch (e) { throw new Error("msg", { cause: e }); } finally { ... }`
+
+**项目中常见的异常处理模式：**
+
+```python
+# 模式 1：内部捕获，返回降级结果
+try:
+    result = await search_service.search(query)
+except Exception:
+    return {"web_search_failed": True, "message": "搜索不可用"}
+
+# 模式 2：转换异常类型，抛给上层
+try:
+    payload = jwt.decode(token, ...)
+except jwt.JWTError as exc:
+    raise ValueError("令牌无效") from exc
+
+# 模式 3：finally 确保资源释放
+try:
+    connection = create_connection()
+    result = connection.query(sql)
+finally:
+    connection.close()  # 无论成功失败都关闭
+```
+
+**官方说法：** "The try statement specifies exception handlers and/or cleanup code for a group of statements. The raise statement allows the programmer to force a specified exception to occur." —— https://docs.python.org/zh-cn/3/tutorial/errors.html
+
+**🌟 问答题：**
+1. `except jwt.ExpiredSignatureError as exc` 中 `exc` 是什么？（答案：捕获到的异常对象）
+2. `raise ValueError("...") from exc` 和直接 `raise ValueError("...")` 有什么区别？（答案：`from` 保留异常链，可以追溯原始异常；不加 `from` 原始异常信息丢失）
+3. `finally` 块什么时候执行？（答案：无论 try 块是否抛异常，finally 都会执行）
+4. 如果一个函数内部 `try...except` 捕获了异常但没 `raise`，调用方会知道这个函数出错了吗？（答案：不会，异常被吞掉了，调用方看到的是正常返回值）
+5. 这个项目里 `web_search_node` 用了哪种异常处理模式？（答案：模式 1——内部捕获，返回降级结果，不让异常往上抛）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
