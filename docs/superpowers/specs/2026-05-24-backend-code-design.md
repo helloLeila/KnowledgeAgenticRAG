@@ -1346,6 +1346,93 @@ from app.core import get_settings   # 不用写 from app.core.config import ...
 
 ---
 
+### 3.19 类与继承 / `dataclass` / `TypedDict`
+
+**项目中的代码：**
+
+```python
+# backend/app/core/security.py
+class CurrentUser(BaseModel):
+    user_id: str
+    username: str
+    department: str
+    role: str
+
+# backend/app/agents/office_assistant_graph.py
+class GraphState(TypedDict, total=False):
+    session_id: str
+    query: str
+    intent: str
+
+# backend/app/models/knowledge.py
+@dataclass
+class DocumentChunk:
+    chunk_id: str
+    doc_id: str
+    snippet: str
+```
+
+**类继承：**
+
+```python
+# BaseModel 是 Pydantic 提供的基类，自动做数据校验
+class CurrentUser(BaseModel):
+    user_id: str = Field(alias="sub")  # 自动校验 user_id 必须是字符串
+```
+
+**`@dataclass`：** 自动帮你生成 `__init__`、`__repr__`、`__eq__` 等方法，不用手写样板代码。
+
+```python
+# 不用 dataclass，要手写很多代码
+class DocumentChunk:
+    def __init__(self, chunk_id, doc_id, snippet):
+        self.chunk_id = chunk_id
+        self.doc_id = doc_id
+        self.snippet = snippet
+    def __repr__(self):
+        return f"DocumentChunk(...)"
+
+# 用 dataclass，一行搞定
+@dataclass
+class DocumentChunk:
+    chunk_id: str
+    doc_id: str
+    snippet: str
+    # __init__、__repr__、__eq__ 自动生成
+```
+
+**`TypedDict`：** 带类型提示的字典。底层还是普通 `dict`，但 IDE 会提示你键名和类型。
+
+```python
+# 普通 dict：IDE 不知道里面有什么键
+state = {"query": "hello", "intent": "knowledge"}
+
+# TypedDict：IDE 知道 session_id 是 str，知道有哪些键
+class GraphState(TypedDict, total=False):
+    session_id: str
+    query: str
+    intent: str
+
+state: GraphState = {"query": "hello"}  # total=False 表示字段都是可选的
+```
+
+**类比：**
+- Java：`class CurrentUser extends BaseModel`（继承）、Lombok `@Data`（自动生成 getter/setter/toString/equals）、`Map<String, Object>`（TypedDict 像带类型的 Map）。
+- JavaScript：`class CurrentUser extends BaseModel`（继承），但没有直接对应 dataclass 和 TypedDict 的语法。
+
+**官方说法：**
+- dataclass: "This decorator adds special methods to user-defined classes, including __init__, __repr__, and __eq__." —— https://docs.python.org/zh-cn/3/library/dataclasses.html
+- TypedDict: "Special construct to add type hints to a dictionary." —— https://docs.python.org/zh-cn/3/library/typing.html#typing.TypedDict
+
+**🌟 问答题：**
+1. `@dataclass` 帮你生成了哪些方法？（答案：`__init__`、`__repr__`、`__eq__`，可选 `__hash__`、`__lt__` 等）
+2. `TypedDict` 和 `class` 有什么区别？（答案：TypedDict 底层是 dict，class 底层是对象；TypedDict 没有方法，只有类型提示）
+3. `total=False` 在 `TypedDict` 里是什么意思？（答案：所有字段都是可选的，创建实例时可以不传某些键）
+4. 为什么 `CurrentUser` 继承 `BaseModel` 而不是用 `@dataclass`？（答案：BaseModel 提供运行时校验、JSON 序列化、字段别名等更强大的功能）
+5. Java 的 Lombok `@Data` 对应 Python 的什么？（答案：`@dataclass`，都自动生成构造方法、字符串表示、相等比较）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
