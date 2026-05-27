@@ -640,6 +640,69 @@ print(c.area)   # 不用括号，像访问属性一样。输出 78.5
 
 ---
 
+### 3.8 `@asynccontextmanager` / `with` 上下文管理器
+
+**项目中的代码：**
+
+```python
+# backend/app/core/database.py
+@contextmanager
+def get_sqlite_connection():
+    connection = sqlite3.connect(get_settings().business_db_path)
+    connection.row_factory = sqlite3.Row
+    try:
+        yield connection
+    finally:
+        connection.close()
+
+# 使用：
+with get_sqlite_connection() as conn:
+    cursor = conn.execute("SELECT * FROM employees")
+```
+
+**是什么：** `with` 语句自动管理资源的生命周期——进入时初始化，退出时清理。不管中间是否抛异常，`finally` 里的清理代码一定会执行。
+
+**逐行拆解：**
+
+```python
+@contextmanager           # 把这个函数变成上下文管理器
+def get_sqlite_connection():
+    connection = ...       # (1) 进入 with 块时执行：创建连接
+    try:
+        yield connection   # (2) yield：把连接交给 with 块里的代码使用
+    finally:
+        connection.close() # (3) 退出 with 块时执行：关闭连接，无论是否抛异常
+```
+
+**类比：**
+- Java：`try-with-resources`（`try (Connection conn = ...) { ... }`）
+- JavaScript：`using` 提案（TC39 Stage 3）
+
+**异步版本 `@asynccontextmanager`：**
+
+```python
+# backend/app/core/lifespan.py
+@asynccontextmanager
+async def app_lifespan(app: FastAPI):
+    # 启动时执行
+    ensure_business_database()
+    get_knowledge_service().rebuild_index()
+    yield  # 应用开始接收请求
+    # 关闭时执行
+    logger.info("应用关闭...")
+```
+
+**官方说法：** "Context managers allow you to allocate and release resources precisely when you want to. The most widely used example of context managers is the with statement." —— https://docs.python.org/zh-cn/3/reference/datamodel.html#context-managers
+
+**🌟 问答题：**
+1. `with` 语句的作用是什么？（答案：自动管理资源生命周期，确保退出时清理）
+2. `yield` 在 `@contextmanager` 里是什么意思？（答案：把资源交给 with 块使用，with 块结束后继续执行 yield 后面的代码）
+3. `finally` 块什么时候执行？（答案：无论 try 块是否抛异常，finally 都会执行）
+4. `@asynccontextmanager` 和 `@contextmanager` 的区别？（答案：前者用于异步代码，函数里可以用 `await`）
+5. Java 的 `try-with-resources` 和 Python 的 `with` 有什么区别？（答案：Java 要求资源实现 `AutoCloseable`，Python 更灵活，用 `@contextmanager` 装饰器即可）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
