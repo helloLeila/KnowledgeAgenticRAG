@@ -1133,6 +1133,73 @@ prefix = f"（{month}）" if month else ""
 
 ---
 
+### 3.16 `dict.get()` / `enumerate()` / `zip()` / `sorted(key=...)`
+
+**项目中的代码：**
+
+```python
+# backend/app/nodes/generate_node.py
+order = structured_data.get("travel_order") if structured_data else None
+
+# backend/app/services/weather_extractor.py
+candidates.sort(key=lambda x: x[0], reverse=True)
+
+# backend/app/chains/grading_chain.py
+for index, item in enumerate(result.results[:5], start=1):
+    ...
+```
+
+**`dict.get(key, default)`：** 安全地取字典值，key 不存在时返回默认值（不抛异常）。
+
+```python
+d = {"a": 1}
+
+# 用 [] 取，key 不存在会抛 KeyError
+# x = d["b"]  # ❌ KeyError
+
+# 用 .get() 取，key 不存在返回 None 或默认值
+x = d.get("b")        # None
+x = d.get("b", 0)     # 0（自定义默认值）
+```
+
+**`enumerate(iterable, start=0)`：** 同时获取索引和元素。
+
+```python
+items = ["a", "b", "c"]
+for index, item in enumerate(items, start=1):
+    print(index, item)
+# 输出：
+# 1 a
+# 2 b
+# 3 c
+```
+
+**`sorted(iterable, key=func)`：** 排序，key 指定排序依据。
+
+```python
+items = [{"score": 3}, {"score": 1}, {"score": 2}]
+result = sorted(items, key=lambda x: x["score"])
+# [{"score": 1}, {"score": 2}, {"score": 3}]
+```
+
+**类比：**
+- Java：`Map.getOrDefault(key, default)`、`IntStream.range().boxed().zip(list.stream())`、`Collections.sort(list, Comparator.comparing(...))`。
+- JavaScript：`obj[key] ?? default`、`Array.prototype.map((item, index) => ...)`、`Array.prototype.sort((a, b) => ...)`。
+
+**官方说法：**
+- dict.get: "Return the value for key if key is in the dictionary, else default." —— https://docs.python.org/zh-cn/3/library/stdtypes.html#dict.get
+- enumerate: "Return an enumerate object." —— https://docs.python.org/zh-cn/3/library/functions.html#enumerate
+- sorted: "Return a new sorted list from the items in iterable." —— https://docs.python.org/zh-cn/3/library/functions.html#sorted
+
+**🌟 问答题：**
+1. `d.get("key")` 和 `d["key"]` 的区别？（答案：`.get()` key 不存在返回 None；`[]` key 不存在抛 KeyError）
+2. `enumerate(items, start=1)` 中 `start=1` 的作用？（答案：索引从 1 开始，而不是默认的 0）
+3. `sorted(items, key=lambda x: x["score"], reverse=True)` 是什么意思？（答案：按 score 字段降序排序）
+4. 为什么项目中 `structured_data.get("travel_order")` 比 `structured_data["travel_order"]` 更安全？（答案：structured_data 可能为 None 或不包含该 key，用 get 不抛异常）
+5. `zip([1, 2], ["a", "b"])` 的结果是什么？（答案：`[(1, "a"), (2, "b")]`，把两个列表按位置配对）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
