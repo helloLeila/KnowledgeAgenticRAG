@@ -930,6 +930,73 @@ finally:
 
 ---
 
+### 3.13 `*` 强制关键字参数 / `**` 解包字典
+
+**项目中的代码：**
+
+```python
+# backend/app/core/llm.py
+def get_chat_model(*, temperature: float = 0.1, streaming: bool = False):
+    ...
+
+# 调用时必须写参数名
+g get_chat_model(temperature=0.5)       # ✅ 正确
+# get_chat_model(0.5)                   # ❌ 报错！不能按位置传
+
+# backend/app/core/llm.py
+client_kwargs = {"api_key": settings.openai_api_key}
+return ChatOpenAI(**client_kwargs, model=settings.openai_model)
+# 等价于：ChatOpenAI(api_key=settings.openai_api_key, model=settings.openai_model)
+```
+
+**`*` 强制关键字参数：** `*` 后面的参数必须用名字传，不能按位置传。防止参数顺序搞错。
+
+```python
+def f(a, b, *, c, d):  # a, b 可以按位置传；c, d 必须写名字
+    pass
+
+f(1, 2, c=3, d=4)   # ✅
+f(1, 2, 3, 4)        # ❌ TypeError: f() takes 2 positional arguments but 4 were given
+```
+
+**`**` 解包字典：** 把字典展开成关键字参数。
+
+```python
+kwargs = {"temperature": 0.5, "streaming": True}
+get_chat_model(**kwargs)
+# 等价于：get_chat_model(temperature=0.5, streaming=True)
+```
+
+**`*args` 和 `**kwargs`（虽然这个项目里没直接用，但属于同一知识点）：**
+
+```python
+def f(*args, **kwargs):
+    # *args 接收多余的位置参数，变成元组
+    # **kwargs 接收多余的关键字参数，变成字典
+    pass
+
+f(1, 2, 3, a=4, b=5)
+# args = (1, 2, 3)
+# kwargs = {"a": 4, "b": 5}
+```
+
+**类比：**
+- Java：`...` 可变参数（`void f(String... args)`），但没有 `**kwargs` 对应物。
+- JavaScript：`...args` 展开运算符 + `func({...obj})` 解构赋值。
+
+**官方说法：**
+- "Keyword-only parameters are parameters that can only be supplied by keyword. They are defined after a single `*` in the function definition." —— https://docs.python.org/zh-cn/3/tutorial/controlflow.html#keyword-arguments
+- "The `**` operator is used to unpack a dictionary into keyword arguments." —— https://docs.python.org/zh-cn/3/tutorial/controlflow.html#unpacking-argument-lists
+
+**🌟 问答题：**
+1. `def f(*, a, b):` 中 `*` 的作用是什么？（答案：`*` 后面的参数必须用关键字传，不能按位置传）
+2. `get_chat_model(0.5)` 为什么会报错？（答案：因为参数定义是 `*, temperature=...`，必须写 `temperature=0.5`）
+3. `**kwargs` 把字典展开成什么？（答案：展开成关键字参数）
+4. `dict(**{"a": 1}, b=2)` 的结果是什么？（答案：`{"a": 1, "b": 2}`）
+5. Java 的 `void f(String... args)` 对应 Python 的什么？（答案：`*args`，接收可变数量的位置参数）
+
+---
+
 ## 四、项目目录结构与数据流
 
 ### 4.1 目录树
