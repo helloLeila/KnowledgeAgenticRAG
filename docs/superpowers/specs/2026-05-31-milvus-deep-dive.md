@@ -333,3 +333,55 @@ Access Layer 就像**餐厅前台**：
 
 ---
 
+## 第7章：Coordinator（协调层）详解
+
+### 7.1 职责
+
+Coordinator 是整个集群的**大脑**，任何时刻只有一个活跃实例（有 Standby 做高可用）。
+
+**做的事情：**
+
+| 职责 | 说明 |
+|---|---|
+| DDL / DCL 管理 | 创建/删除 Collection、Partition、Index |
+| TSO 管理 | Timestamp Oracle，给每个操作分配全局唯一时间戳 |
+| 流式服务管理 | 绑定 WAL 与 Streaming Node，提供服务发现 |
+| 查询管理 | 管理 Query Node 拓扑、负载均衡、查询视图 |
+| 历史数据管理 | 分发离线任务（compaction、索引构建）给 Data Node |
+
+### 7.2 TSO（Timestamp Oracle）
+
+TSO 是 Milvus 的**时间戳服务器**，给每个写操作分配一个单调递增的时间戳。
+
+为什么需要？
+- 分布式环境下，不同机器的时间可能不同步
+- TSO 保证所有节点看到的操作顺序是一致的
+- 这是实现不同 Consistency Level 的基础
+
+### 7.3 高可用机制
+
+虽然 Coordinator 是单点，但 Milvus 通过 etcd 实现了 HA：
+- 一个 Active Coordinator 在处理请求
+- 一个或多个 Standby Coordinator 在监听
+- Active 挂了，Standby 通过 etcd 选举成为新的 Active
+- 切换时间通常在秒级
+
+### 7.4 小白理解
+
+Coordinator 就像**餐厅经理**：
+- 决定今天哪些菜可以点（DDL）
+- 记录每单的时间顺序（TSO）
+- 给服务员分配负责的桌子（调度）
+- 检查哪些桌子需要收拾（compaction）
+- 安排人建新的菜单索引（索引构建）
+
+经理不直接服务客人，但没有经理，服务员不知道谁该干什么。
+
+### 本章测试题
+
+**题目 8**：Coordinator 的 TSO（Timestamp Oracle）在分布式环境中起什么作用？
+
+**答案**：TSO 给每个写操作分配一个全局单调递增的时间戳。由于分布式系统中各机器的本地时钟可能不同步，TSO 保证了所有节点对操作顺序有一致的认知，这是实现不同 Consistency Level（强一致性、有界旧值等）的基础。
+
+---
+
