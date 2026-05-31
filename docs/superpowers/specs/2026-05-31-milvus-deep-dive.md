@@ -1872,3 +1872,70 @@ text = text[:max_length]  # 截断到 Schema 定义的 max_length
 
 ---
 
+## 第28章：踩坑点三——版本兼容与运维
+
+### 28.1 版本兼容矩阵
+
+| Milvus Server | 推荐 pymilvus | 推荐 Java SDK | 推荐 Go SDK |
+|---|---|---|---|
+| v2.6.13+ | ≥2.6.10 | ≥2.6.16 | ≥2.6.1 |
+| v2.5.x | ≥2.5.0 | ≥2.5.0 | ≥2.5.0 |
+
+**版本不对齐会导致：**
+- 序列化错误
+- Schema 解析失败
+- 新 API 不可用
+
+### 28.2 动态字段升级坑（2.5 → 2.6）
+
+如果在 Milvus 2.5 创建了 `enable_dynamic_field=True` 的 Collection，升级到 2.6 后 insert/upsert 可能报错：
+
+```
+the length of valid_data of field($meta) is wrong
+```
+
+**修复：** 升级到 Milvus 2.6.13+。
+
+来源：GitHub Issue #48637
+
+### 28.3 WAL 所有权变更超时（2.6.13 以下）
+
+Streaming Node 之间的 WAL 交接可能导致无界消息回放，搜索超时 14+ 分钟。
+
+**修复：** 升级到 ≥2.6.13。
+
+### 28.4 运维检查清单
+
+| 检查项 | 命令 / 方法 |
+|---|---|
+| 查看版本 | `client.get_server_version()` |
+| 查看 Collection 列表 | `client.list_collections()` |
+| 查看 Collection 状态 | `client.get_load_state("docs")` |
+| 查看节点健康 | Attu System View |
+| etcd 磁盘 | `df -h`（etcd 所在机器） |
+| Segment 数量 | 太多 segment 会导致查询慢，触发 compaction |
+
+### 28.5 快速诊断命令
+
+```python
+# 1. 连接诊断
+print(client.get_server_version())
+print(client.list_collections())
+
+# 2. Collection 诊断
+print(client.describe_collection("docs"))
+print(client.get_load_state("docs"))
+
+# 3. 查询节点数
+collection = client.describe_collection("docs")
+print(f"Shards: {collection.get('shards_num', 'unknown')}")
+```
+
+### 本章测试题
+
+**题目 29**：Milvus 从 2.5 升级到 2.6 后，动态字段的 Collection 出现 `the length of valid_data of field($meta) is wrong` 错误，应该怎么处理？
+
+**答案**：这是 Milvus 2.5 到 2.6 的动态字段兼容性问题。解决方案是升级到 Milvus Server 2.6.13 或更高版本，该版本修复了动态字段在升级后的 insert/upsert 异常。同时建议升级 pymilvus SDK 到对应版本，保持客户端和服务端版本对齐。来源：GitHub Issue #48637。
+
+---
+
