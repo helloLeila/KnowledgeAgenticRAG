@@ -1739,3 +1739,64 @@ docker run -p 8080:3000 \
 
 ---
 
+## 第26章：踩坑点一——连接与超时
+
+### 26.1 症状：Fail connecting to server on 127.0.0.1:19530
+
+```
+grpc.FutureTimeoutError: Fail connecting to server on 127.0.0.1:19530
+```
+
+**排查清单：**
+
+1. **Milvus 是否在运行？**
+```bash
+docker ps | grep milvus
+# 或
+lsof -i :19530
+```
+
+2. **地址和端口对不对？**
+```python
+# 如果 Milvus 在 Docker 里，宿主机连接用 localhost:19530
+# 如果 Milvus 在宿主机，容器内连接用 host.docker.internal:19530
+```
+
+3. **防火墙是否放行？**
+```bash
+# 测试连通性
+telnet localhost 19530
+```
+
+### 26.2 症状：RPC error: deadline exceeded
+
+**根因与修复：**
+
+| 根因 | 修复 |
+|---|---|
+| 客户端超时太短 | `MilvusClient(uri="...", timeout=60)` |
+| 服务端过载 | 扩容 QueryNode，增加 CPU/内存 |
+| etcd 延迟 | 检查 etcd 磁盘空间和 fsync 延迟 |
+| 网络分区 | 检查节点间网络连通性 |
+
+### 26.3 症状：Load Collection 卡死
+
+**常见原因：**
+1. Collection 太大，内存不够 → 加 QueryNode 或换 IVF_PQ 索引
+2. etcd schema 版本未初始化 → 重启 QueryCoord/QueryNode
+3. 外部 Collection 列映射错误 → 检查 Parquet 列名
+
+### 26.4 生产建议
+
+1. **客户端超时 ≥30 秒**：默认 10 秒在负载高时不一定够
+2. **监控 etcd 磁盘**：etcd 满会导致整个集群不可用
+3. **Load Collection 前检查索引**：没有索引的 Collection 加载会很慢
+
+### 本章测试题
+
+**题目 27**：生产环境出现 `RPC error: deadline exceeded`，应该从哪几个维度排查？
+
+**答案**：四个维度：1）客户端超时设置是否过短（建议改为 30-60 秒）；2）服务端是否过载（检查 QueryNode CPU/内存使用率，必要时扩容）；3）etcd 是否健康（检查磁盘空间、fsync 延迟，etcd 问题会级联导致 Milvus 各种超时）；4）网络是否分区（检查节点间网络连通性、防火墙规则）。
+
+---
+
