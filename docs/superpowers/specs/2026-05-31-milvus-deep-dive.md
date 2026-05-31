@@ -584,3 +584,83 @@ Insert 就像**餐厅点单流程**：
 
 ---
 
+## 第11章：数据流——Search（搜索路径）
+
+### 11.1 完整搜索流程
+
+```
+Client → Proxy → [Streaming Node + Query Node] → Result Reduce → Client
+```
+
+### 11.2 步骤拆解
+
+**Step 1：Client 发送 search 请求**
+
+```python
+client.search(
+    collection_name="docs",
+    data=[[0.1, 0.2, ...]],  # 查询向量
+    limit=10,
+    output_fields=["text"]
+)
+```
+
+**Step 2：Proxy 接收请求**
+- 验证 Collection 已加载（loaded）
+- 解析搜索参数
+
+**Step 3：并行发送给所有相关节点**
+- 查询向量被发给所有 Streaming Node（搜 growing data）
+- 查询向量被发给所有 Query Node（搜 sealed data）
+
+**Step 4：各节点执行本地搜索**
+- Streaming Node：在内存中的 growing data 上暴力搜索（数据量少，暴力即可）
+- Query Node：加载索引到内存，执行 ANN 搜索
+
+**Step 5：多级结果归约**
+- Query Node 返回本节点的 Top-K
+- Streaming Node 返回本节点的 Top-K
+- Proxy 合并所有结果，重新排序，取全局 Top-K
+
+**Step 6：返回给 Client**
+
+### 11.3 为什么搜两个地方
+
+因为数据可能同时存在于：
+- **Growing Segment**（刚写入，在 Streaming Node 内存中）
+- **Sealed Segment**（已密封，在 Query Node 加载的索引中）
+
+Milvus 要保证**写入立即可搜**，所以两个地方都要查。
+
+### 11.4 加载 Collection（Load）
+
+搜索前必须执行 `load_collection()`：
+
+```python
+client.load_collection("docs")
+```
+
+这会把 Sealed Segment 的索引文件从 Object Storage 加载到 Query Node 的内存中。
+
+**如果不 load：**
+- 报错：`collection not loaded`
+- 或者搜索极慢（Milvus 会尝试实时加载）
+
+### 11.5 小白理解
+
+Search 就像**客人问"有没有宫保鸡丁"**：
+1. 客人问前台（Client → Proxy）
+2. 前台问所有厨师（Proxy 广播给所有 Worker）
+3. 每个厨师看看自己负责的区域的食材（本地搜索）
+4. 每个厨师报出自己找到的最像的几道菜（返回 Top-K）
+5. 前台汇总所有厨师的推荐，选出全局最像的 N 道（Result Reduce）
+6. 告诉客人（返回结果）
+
+### 本章测试题
+
+**题目 12**：为什么搜索前必须先执行 `load_collection()`？如果不执行会怎样？
+
+**答案**：`load_collection()` 把 Sealed Segment 的索引文件从 Object Storage 加载到 Query Node 的内存中。如果不执行，Milvus 会报 `collection not loaded` 错误，或者在某些版本下尝试实时加载导致搜索极慢。只有加载到内存后，ANN 索引才能被高效使用。
+
+---
+
