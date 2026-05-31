@@ -739,3 +739,64 @@ MilvusClient 就像**餐厅的电话订餐系统**：
 
 ---
 
+## 第13章：旧版 ORM API vs 新版 MilvusClient 对照表
+
+### 13.1 完整对照
+
+| 操作 | 旧版 ORM（已废弃） | 新版 MilvusClient |
+|---|---|---|
+| 连接 | `connections.connect("default", host="...", port="19530")` | `MilvusClient(uri="http://...")` |
+| 列出集合 | `utility.list_collections()` | `client.list_collections()` |
+| 检查存在 | `utility.has_collection("name")` | `client.has_collection("name")` |
+| 创建集合 | `Collection(name, schema)` | `client.create_collection(name, schema, index_params)` |
+| 删除集合 | `utility.drop_collection("name")` | `client.drop_collection("name")` |
+| 插入数据 | `collection.insert(data)` | `client.insert(collection_name="name", data=data)` |
+| 搜索 | `collection.search(...)` | `client.search(collection_name="name", ...)` |
+| 加载 | `collection.load()` | `client.load_collection("name")` |
+| 释放 | `collection.release()` | `client.release_collection("name")` |
+| 查询 | `collection.query(...)` | `client.query(collection_name="name", ...)` |
+| 创建索引 | `collection.create_index(...)` | 在 `create_collection` 时传入 `index_params` |
+
+### 13.2 为什么废弃 ORM 风格
+
+1. **全局状态问题**：`connections.connect()` 创建全局连接，多线程/多协程容易出错
+2. **API 分散**：操作散落在 `Collection` 类、`utility` 模块、`connections` 模块
+3. **不易管理生命周期**：没有显式的 client 对象，难以做连接池和自动关闭
+
+### 13.3 迁移示例
+
+**旧版：**
+```python
+from pymilvus import connections, Collection, utility, FieldSchema, DataType
+
+connections.connect("default", host="localhost", port="19530")
+if utility.has_collection("docs"):
+    utility.drop_collection("docs")
+
+collection = Collection("docs", schema)
+collection.create_index(field_name="vector", index_params={...})
+collection.load()
+results = collection.search(data=[[...]], ...)
+```
+
+**新版：**
+```python
+from pymilvus import MilvusClient, DataType
+
+client = MilvusClient(uri="http://localhost:19530")
+if client.has_collection("docs"):
+    client.drop_collection("docs")
+
+client.create_collection(collection_name="docs", schema=schema, index_params=index_params)
+# 如果创建时传了 index_params，部分版本会自动 load
+results = client.search(collection_name="docs", data=[[...]], ...)
+```
+
+### 本章测试题
+
+**题目 14**：ORM 风格的 API 为什么被废弃？MilvusClient 相比它有什么核心优势？
+
+**答案**：ORM 风格通过 `connections.connect()` 创建全局状态连接，多线程/多协程环境下容易冲突；API 散落在 `Collection`、`utility`、`connections` 多个模块中，使用不便；没有显式 client 对象，生命周期管理困难。MilvusClient 提供统一的 client 对象，所有操作通过方法调用完成，天然支持多线程/多协程，API 集中且生命周期可控。
+
+---
+
