@@ -10,8 +10,8 @@ async def intent_router_node(state: dict) -> dict:
     result = await classify_intent(state["query"])
     return {
         "intent": result.intent,
-        "confidence": result.confidence,  #意图识别的信心分数
-        "candidate_intents": result.candidate_intents, # 候选意图列表
+        "confidence": result.confidence,  #意图识别的信心分数 在app/core/config默认配置0.7，低于0.7就clarify反问用户
+        "candidate_intents": result.candidate_intents, # 候选意图列表，clarify的时候反问用户
         "routing_reason": result.reason, # 路由决策原因（可选，供调试使用）
     }
 

@@ -24,7 +24,7 @@ from app.services.web_search_service import get_web_search_service
 
 # 用户问天气但没说城市，也没法通过 IP 定位时，返回这句话引导用户补充城市。
 def _build_weather_clarify_message() -> str:
-    return "你想查哪个城市的天气？请直接告诉我具体城市，例如"深圳天气"。"
+    return '你想查哪个城市的天气？请直接告诉我具体城市，例如"深圳天气"。'
 
 
 # 天气查询失败时，告诉用户没查到。
