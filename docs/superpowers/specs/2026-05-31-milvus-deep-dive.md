@@ -997,15 +997,15 @@ client.query(
 
 | 索引类型 | 算法 | 特点 | 最佳场景 |
 |---|---|---|---|
-| **FLAT** | 暴力搜索 | 100% 召回，最慢 | 小数据集（<10万）、精度要求 100% |
-| **IVF_FLAT** | 倒排文件 + 暴力 | 平衡速度/精度 | 通用场景，百万级 |
-| **IVF_PQ** | 倒排文件 + 乘积量化 | 极省内存，速度中等 | 大规模、内存受限 |
-| **IVF_SQ8** | 倒排文件 + 标量量化 | 省内存，精度损失小 | 成本敏感的生产环境 |
-| **HNSW** | 分层导航小世界图 | 最快查询，高召回 | 生产默认，低延迟场景 |
-| **DISKANN** | 磁盘优化图索引 | 超大规模，内存+磁盘 | 十亿级以上 |
-| **GPU_IVF_FLAT** | GPU 加速 IVF | GPU 并行 | 有 GPU 的批量查询 |
-| **GPU_IVF_PQ** | GPU 加速 IVF_PQ | GPU 并行 + 省内存 | GPU 环境大规模查询 |
-| **GPU_CAGRA** | NVIDIA GPU 图索引 | GPU 最快 | NVIDIA A100/H100 |
+| **FLAT** | Brute Force（暴力搜索） | 100% 召回，最慢 | 小数据集（<10万）、精度要求 100% |
+| **IVF_FLAT** | Inverted File Index + FLAT（倒排文件 + 暴力搜索） | 平衡速度/精度 | 通用场景，百万级 |
+| **IVF_PQ** | Inverted File Index + Product Quantization（倒排文件 + 乘积量化） | 极省内存，速度中等 | 大规模、内存受限 |
+| **IVF_SQ8** | Inverted File Index + Scalar Quantization 8-bit（倒排文件 + 8位标量量化） | 省内存，精度损失小 | 成本敏感的生产环境 |
+| **HNSW** | Hierarchical Navigable Small World（分层导航小世界图） | 最快查询，高召回 | 生产默认，低延迟场景 |
+| **DISKANN** | Disk-optimized Approximate Nearest Neighbor（磁盘优化近似最近邻） | 超大规模，内存+磁盘 | 十亿级以上 |
+| **GPU_IVF_FLAT** | GPU-accelerated Inverted File Index + FLAT（GPU 加速倒排文件 + 暴力搜索） | GPU 并行 | 有 GPU 的批量查询 |
+| **GPU_IVF_PQ** | GPU-accelerated IVF + Product Quantization（GPU 加速倒排文件 + 乘积量化） | GPU 并行 + 省内存 | GPU 环境大规模查询 |
+| **GPU_CAGRA** | GPU Cuda Approximate Graph-based Nearest Neighbor Search（GPU 基于图的近似最近邻搜索） | GPU 最快 | NVIDIA A100/H100 |
 | **AUTOINDEX** | 自动选择 | 免调参 | 快速上手，Milvus 自动选 |
 
 ### 16.3 索引创建时机
@@ -1033,7 +1033,7 @@ client.create_index(
 
 ---
 
-## 第17章：HNSW 索引详解
+## 第17章：HNSW（Hierarchical Navigable Small World，分层导航小世界）索引详解
 
 ### 17.1 什么是 HNSW
 
@@ -1133,7 +1133,7 @@ IVF（Inverted File Index，倒排文件索引）的基本步骤：
 
 这样不需要搜全部数据，只搜"最可能"的几个簇，速度大幅提升。
 
-### 18.2 IVF_FLAT
+### 18.2 IVF_FLAT（Inverted File Index + FLAT，倒排文件 + 暴力搜索）
 
 ```python
 index_params.add_index(
@@ -1159,7 +1159,7 @@ search_params = {"nprobe": 8}  # 搜索时查几个簇
 - 速度中等（IVF_FLAT QPS ~266 vs HNSW ~1885）
 - 内存占用接近原始数据（1x）
 
-### 18.3 IVF_PQ（乘积量化）
+### 18.3 IVF_PQ（Inverted File Index + Product Quantization，倒排文件 + 乘积量化）
 
 PQ（Product Quantization）是一种**向量压缩技术**：
 - 把高维向量分成若干子向量
@@ -1185,7 +1185,7 @@ index_params.add_index(
 - 召回率较低（70-80%，标准配置）
 - 适合超大规模或内存受限场景
 
-### 18.4 IVF_SQ8（标量量化）
+### 18.4 IVF_SQ8（Inverted File Index + Scalar Quantization 8-bit，倒排文件 + 8位标量量化）
 
 SQ8（Scalar Quantization）把每个 float32 压缩成 8 位整数：
 - 原值：32 位浮点（4 字节）
@@ -1237,7 +1237,7 @@ IVF 就像**图书馆的分类系统**：
 
 ## 第19章：GPU 索引与 DiskANN
 
-### 19.1 GPU_IVF_FLAT / GPU_IVF_PQ
+### 19.1 GPU_IVF_FLAT / GPU_IVF_PQ（GPU-accelerated Inverted File Index + FLAT / + Product Quantization，GPU 加速倒排文件 + 暴力搜索 / + 乘积量化）
 
 Milvus 支持用 NVIDIA GPU 加速 IVF 索引：
 
@@ -1255,7 +1255,7 @@ index_params.add_index(
 - 适合批量任务（如离线索引构建）
 - 需要 NVIDIA 显卡和 CUDA
 
-### 19.2 GPU_CAGRA
+### 19.2 GPU_CAGRA（GPU Cuda Approximate Graph-based Nearest Neighbor Search，GPU 基于 CUDA 的近似图最近邻搜索）
 
 GPU_CAGRA 是 NVIDIA 为 GPU 优化的图索引：
 
