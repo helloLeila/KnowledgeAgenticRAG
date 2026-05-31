@@ -664,3 +664,78 @@ Search 就像**客人问"有没有宫保鸡丁"**：
 
 ---
 
+## 第12章：pymilvus 连接方式——MilvusClient 现代 API
+
+### 12.1 两种 API 风格
+
+pymilvus 提供两种 API：
+
+| API 风格 | 状态 | 特点 |
+|---|---|---|
+| **ORM 风格**（旧版） | 已废弃（deprecated） | `connections.connect()` + `Collection()` + `utility` |
+| **MilvusClient**（新版） | 推荐（v2.4+） | 统一的 client 对象，所有操作通过方法调用 |
+
+2026 年，**MilvusClient 是唯一推荐的方式**。
+
+### 12.2 基本连接
+
+```python
+from pymilvus import MilvusClient
+
+# 本地 Milvus
+client = MilvusClient(uri="http://localhost:19530")
+
+# Milvus Lite（嵌入式，无需服务器）
+client = MilvusClient("milvus_demo.db")
+
+# 认证连接 / Zilliz Cloud
+client = MilvusClient(
+    uri="https://in01-xxx.vectordb.zillizcloud.com:19538",
+    token="user:password"
+)
+
+# 验证连接
+print(client.get_server_version())  # 例如 "v2.6.11"
+print(client.list_collections())
+```
+
+### 12.3 连接参数
+
+| 参数 | 说明 |
+|---|---|
+| `uri` | 完整地址：`http://host:port` 或本地 `.db` 路径 |
+| `token` | 认证字符串：`username:password` 或 API Key |
+| `db_name` | 目标数据库名（可选，默认 `default`） |
+| `timeout` | 超时时间（秒），生产环境建议 ≥30 |
+
+### 12.4 超时设置（生产必调）
+
+```python
+# 默认 10 秒在负载高时不够
+client = MilvusClient(
+    uri="http://localhost:19530",
+    timeout=60  # 建议 30-60 秒
+)
+```
+
+**为什么重要？**
+- 大数据量插入、Load Collection、建索引都可能超过 10 秒
+- 跨可用区部署时网络延迟更高
+- 2026 年生产环境的推荐值是 30-60 秒
+
+### 12.5 小白理解
+
+MilvusClient 就像**餐厅的电话订餐系统**：
+- 你需要先拨号（`uri`）
+- 如果有会员验证，报会员卡号（`token`）
+- 电话线不能响一声就挂（`timeout`）
+- 拨通后你可以点餐、查询、取消（调用各种方法）
+
+### 本章测试题
+
+**题目 13**：2026 年 pymilvus 推荐的连接方式是什么？生产环境的 timeout 建议设置为多少？为什么？
+
+**答案**：2026 年唯一推荐的方式是 `MilvusClient(uri="...")`，旧版 ORM 风格（`connections.connect()` + `Collection()`）已废弃。生产环境 timeout 建议设置为 30-60 秒，因为默认 10 秒在 Load Collection、大数据量插入、建索引或跨可用区部署时经常超时。
+
+---
+
