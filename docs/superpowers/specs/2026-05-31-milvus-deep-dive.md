@@ -2010,3 +2010,36 @@ print(f"Shards: {collection.get('shards_num', 'unknown')}")
 
 ---
 
+## 第30章：总结与速查卡
+
+### 30.1 核心速查卡
+
+| 主题 | 推荐选择 |
+|---|---|
+| 连接方式 | `MilvusClient(uri="...", timeout=60)` |
+| 生产索引 | `HNSW`，`metric_type="COSINE"` |
+| 内存受限 | `IVF_SQ8` 或 `IVF_PQ` |
+| 文本搜索 Metric | `COSINE` |
+| 一致性级别 | `Bounded Staleness` |
+| 标量过滤索引 | `INVERTED` |
+| 超时设置 | ≥30 秒 |
+
+### 30.2 关键不可变项
+
+创建 Collection 后，以下项**不可更改**：
+- 向量维度（dim）
+- Metric Type
+- 字段的 DataType
+
+改这些必须**删了重建**。
+
+### 30.3 官方资源
+
+- 架构文档：https://milvus.io/docs/architecture_overview.md
+- Python SDK：https://milvus.io/docs/python_sdk.md
+- Release Notes：https://milvus.io/docs/release_notes.md
+- GitHub：https://github.com/milvus-io/milvus
+
+---
+
+> 本文档完。如有疑问，参考官方文档：https://milvus.io/docs
