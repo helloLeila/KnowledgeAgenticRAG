@@ -443,3 +443,73 @@ Worker Nodes 就像**餐厅后厨团队**：
 
 ---
 
+## 第9章：Storage（存储层）详解
+
+### 9.1 三个子系统
+
+| 组件 | 技术 | 存什么 |
+|---|---|---|
+| **Meta Storage** | etcd | Collection schema、checkpoint、节点注册信息 |
+| **Log Broker / WAL** | Kafka / Pulsar / Woodpecker | 每条写入操作的日志 |
+| **Object Storage** | S3 / MinIO / Azure Blob | 日志快照、索引文件、查询结果 |
+
+### 9.2 Meta Storage（etcd）
+
+etcd 是一个高可用的分布式键值存储。在 Milvus 中，etcd 存：
+- Collection 的 Schema（字段定义、索引定义）
+- 各节点的注册信息和健康状态
+- 分布式事务的锁信息
+- Checkpoint（数据恢复点）
+
+**为什么选 etcd？**
+- 高可用：天然支持 Raft 共识算法
+- 强一致性：读写都是强一致的
+- 事务支持：支持多 key 的原子操作
+
+**运维要点：**
+- etcd 磁盘不能满，否则 Milvus 会卡死
+- etcd 的 fsync 延迟直接影响 Milvus 响应速度
+- 建议给 etcd 专用 SSD
+
+### 9.3 Log Broker / WAL（写前日志）
+
+WAL 记录每一条写入操作。如果节点挂了，可以通过重放 WAL 恢复数据。
+
+**三种实现：**
+
+| 实现 | 特点 | 适用场景 |
+|---|---|---|
+| **Pulsar** | Apache 项目，功能丰富 | 大规模生产环境 |
+| **Kafka** | 生态成熟，吞吐高 | 已有 Kafka 基础设施 |
+| **Woodpecker** | Milvus 自研，零磁盘 WAL（v2.6 引入） | 简化运维，直接写对象存储 |
+
+Woodpecker 是 Milvus 2.6+ 的新特性，把 WAL 直接写到对象存储，不需要额外维护 Pulsar/Kafka 集群。
+
+### 9.4 Object Storage（对象存储）
+
+对象存储存真正的数据文件：
+- **Log snapshots**：WAL 的定期快照
+- **Index files**：ANN 索引文件（HNSW 图、IVF 聚类中心等）
+- **Query results**：某些查询的中间结果
+- **Raw data**：密封后的原始向量数据
+
+**为什么用对象存储？**
+- 低成本：S3 每 GB 每月几分钱
+- 高可用：对象存储天然多副本
+- 无限扩展：不需要担心磁盘满了
+
+### 9.5 小白理解
+
+Storage 层就像**餐厅的仓库系统**：
+- etcd = **总账本**：记录菜单、员工名单、今日营业状态（元数据）
+- WAL = **点餐流水单**：每一笔订单都先记在小票上，丢了可以重打
+- Object Storage = **大冰柜**：所有食材、半成品、调料都存这里，便宜量大
+
+### 本章测试题
+
+**题目 10**：Milvus 2.6 引入的 Woodpecker 相比 Pulsar/Kafka 有什么优势？
+
+**答案**：Woodpecker 是 Milvus 自研的零磁盘 WAL（Write-Ahead Log）实现，它直接把日志写到对象存储中。相比 Pulsar/Kafka，Woodpecker 不需要额外维护一个消息队列集群，大幅降低了运维复杂度，同时仍然保证写入的持久性和故障恢复能力。
+
+---
+
