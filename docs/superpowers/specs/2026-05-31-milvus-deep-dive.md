@@ -2168,4 +2168,461 @@ print(f"Shards: {collection.get('shards_num', 'unknown')}")
 
 ---
 
+---
+
+## 第31章：本项目实战——KnowledgeVectorStore 架构与连接设计
+
+### 31.1 为什么看项目代码比看官方文档更重要
+
+官方文档教你怎么用 Milvus，但不会告诉你：
+- 连接失败时服务应该直接崩溃还是优雅降级？
+- 一个 chunk 该多大才能让 RAG 回答质量最优？
+- ACL 过滤在向量服务端做还是在应用层做？
+
+这些问题的答案藏在工程代码里。这一章结合本项目的 `KnowledgeVectorStore`（`backend/app/vectorstore/milvus_client.py`），讲清楚一个真实的生产系统是怎么封装 Milvus 的。
+
+### 31.2 架构总览：三副本容错设计
+
+本项目的 `KnowledgeVectorStore` 同时维护了三份数据：
+
+| 副本 | 存储位置 | 作用 | 失效场景 |
+|---|---|---|---|
+| **内存副本** | `self._records`（Python list） | 支撑 sparse 检索和本地回退 | 进程重启即丢失 |
+| **本地文件副本** | `local_index.json` | 进程重启后恢复内存索引 | 文件被删即丢失 |
+| **Milvus 向量副本** | Milvus Collection | dense 主路径的 ANN 检索 | Milvus 服务宕机 |
+
+**为什么需要三副本？**
+- 内存副本：sparse 检索和本地回退需要遍历全部 chunk，内存遍历最快
+- 本地文件副本：进程重启后从文件恢复，避免每次启动都重建索引
+- Milvus 向量副本：真正的向量检索能力，支持语义相似度搜索
+
+**关键设计：Milvus 失效时不阻塞写入**
+
+```python
+def _try_build_milvus_index(self, documents: list[Document]) -> None:
+    try:
+        self._milvus = Milvus(
+            embedding_function=embeddings,
+            collection_name=self._settings.milvus_collection_name,
+            connection_args={...},
+            index_params={...},
+            ...
+        )
+        self._milvus.add_documents(documents)
+    except Exception:
+        self._milvus = None  # ← 连接失败就置空，不抛异常
+```
+
+这意味着：即使 Milvus 连接不上，文档写入流程仍然继续——内存和本地文件两份数据已经落盘，Milvus 恢复后可以重建向量索引。这是生产系统的**容错设计**，不是 demo 能写出来的。
+
+### 31.3 连接方式：为什么用 langchain_milvus 而非原生 pymilvus
+
+本项目没有直接使用 `pymilvus.MilvusClient`，而是用了 `langchain_milvus.Milvus`。为什么？
+
+| 维度 | 原生 pymilvus | langchain_milvus |
+|---|---|---|
+| Schema 管理 | 手动定义 FieldSchema、DataType | 自动从 Document 对象推导 |
+| 嵌入调用 | 手动调 Embedding Model 生成向量 | 自动调用 embedding_function |
+| 接口风格 | 面向 Milvus 原生 API | 面向 LangChain 统一接口 |
+| 灵活性 | 极高，所有参数可控 | 中等，封装了常见模式 |
+
+**本项目的考量：**
+1. **快速落地**：LangChain 封装自动处理了 Schema 创建、向量生成、批量插入，减少重复代码
+2. **生态兼容**：`Milvus` 类实现了 LangChain 的 `VectorStore` 接口，可以无缝替换为 Qdrant、Pinecone 等
+3. **够用原则**：当前场景不需要手动调优 HNSW 的每个参数，封装层提供的默认值已满足需求
+
+**但代价是：**
+- 看不到底层的 `FieldSchema` 定义
+- 无法直接控制 `dim`、`metric_type` 等参数的验证
+- 索引参数写死在代码里，不便于运行时动态调整
+
+### 31.4 连接配置解析
+
+```python
+# backend/app/core/config.py
+milvus_host: str = "localhost"
+milvus_port: int = 19530
+milvus_user: str = ""
+milvus_password: str = ""
+milvus_secure: bool = False
+milvus_collection_name: str = "enterprise_knowledge"
+```
+
+**配置决策：**
+- `host=localhost`：开发和单机部署的默认值，生产环境应改为内网 IP 或 K8s Service 名
+- `port=19530`：Milvus 默认 gRPC 端口
+- `secure=False`：开发环境关闭 TLS，生产环境必须开启
+- `collection_name="enterprise_knowledge"`：单 Collection 设计，按 `department` 字段做分区隔离
+
+**缺失的配置项（生产应该补）：**
+- `timeout`：未配置，使用 LangChain 默认值（可能偏短）
+- `db_name`：未配置，使用默认 `default` 数据库
+- `partition_name`：未显式指定，依赖 `partition_key_field` 自动分区
+
+### 31.5 单例模式与生命周期
+
+```python
+@lru_cache
+def get_knowledge_vectorstore() -> KnowledgeVectorStore:
+    return KnowledgeVectorStore()
+```
+
+**设计意图：**
+- 全应用共享同一个 `KnowledgeVectorStore` 实例
+- 避免重复初始化 Milvus 连接和 Embedding Model
+- `@lru_cache` 保证多次调用返回同一对象
+
+**生命周期注意事项：**
+- 进程启动后首次调用 `search()` 或 `index_documents()` 时才真正建立 Milvus 连接
+- Milvus 连接是懒加载的（lazy initialization），不会阻塞应用启动
+- 如果 Milvus 在运行中宕机，`self._milvus` 已非 None，下次搜索时会抛异常并进入回退路径
+
+### 本章测试题
+
+**题目 31**：本项目为什么同时维护内存、本地文件、Milvus 三份数据？`_try_build_milvus_index` 中的 `except Exception: self._milvus = None` 有什么工程意义？
+
+**答案**：三副本设计是为了在不同故障场景下保证检索服务可用：内存副本支撑 sparse 检索和本地回退（最快但重启丢失）；本地文件副本用于进程重启后恢复（持久但检索慢）；Milvus 向量副本提供真正的语义检索能力（强大但依赖外部服务）。`except Exception: self._milvus = None` 是容错设计——Milvus 连接或写入失败时不抛异常，保证文档写入流程不因向量层故障而中断。后续检索会自动回退到本地词法路径，服务不崩溃。
+
+---
+
+## 第32章：本项目实战——索引参数与 Chunking 策略的工程权衡
+
+### 32.1 索引参数：HNSW M=16、efConstruction=200 是怎么定的
+
+```python
+# backend/app/vectorstore/milvus_client.py
+index_params={
+    "metric_type": "COSINE",
+    "index_type": "HNSW",
+    "params": {"M": 16, "efConstruction": 200},
+},
+search_params={
+    "metric_type": "COSINE",
+    "params": {"ef": 64},
+},
+```
+
+**HNSW 参数的工程含义：**
+
+| 参数 | 取值 | 含义 | 为什么选这个值 |
+|---|---|---|---|
+| `M` | 16 | 每个节点最多连 16 条边 | Milvus 默认值，在"查询速度"和"内存占用"之间的平衡。M=8 内存更少但搜索更慢；M=32 搜索更快但内存翻倍 |
+| `efConstruction` | 200 | 建图时考察 200 个候选邻居 | 默认值，保证图质量足够高。百万级数据下建图时间可接受（约 20-60 秒） |
+| `ef` | 64 | 搜索时考察 64 个候选 | `ef = limit * 2` 的经验公式。默认 top_k=5，所以 64 远大于需求，保证召回率 |
+
+**Metric Type 选 COSINE 的原因：**
+- 本项目使用 OpenAI 的 Embedding Model（`text-embedding-3-small` 或 `text-embedding-ada-002`）
+- 这些模型的输出向量已经做了归一化（模长接近 1）
+- COSINE 在归一化向量上等价于 IP（内积），且对向量长度不敏感
+- 文本语义搜索的行业标准就是 COSINE
+
+**为什么没有调参空间？**
+- 当前代码把索引参数硬编码在 `_try_build_milvus_index` 中
+- 如果后续需要支持多索引策略（如低延迟用 HNSW、低成本用 IVF_SQ8），需要把 `index_params` 抽成配置项
+
+### 32.2 Chunking 策略：512/128 与 1024/256 的决策逻辑
+
+```python
+# backend/app/services/knowledge_ingestion_service.py
+DEFAULT_CHUNK_SIZE = 512        # 默认单块最大 token 数
+DEFAULT_CHUNK_OVERLAP = 128     # 相邻块重叠 token 数
+
+OVERRIDE_DOC_TYPES = {"合同", "协议", "表格", "流程表单", "审批模板", "通知", "公告"}
+```
+
+**512/128 的默认值适用于大多数文档：**
+- 512 tokens ≈ 400-500 个汉字，是一段合理的语义单元
+- 128 tokens 的重叠保证上下文连续性，避免关键信息被切分在两块边界上
+- 使用 `tiktoken`（`cl100k_base`）计数，对中文做了修正（中文字符按 1.5 倍加权）
+
+**为什么某些文档类型需要 1024/256？**
+
+| 文档类型 | 为什么需要更大的 chunk | 示例 |
+|---|---|---|
+| 合同 | 条款之间有依赖关系，切太碎会丢失"第 X 条引用第 Y 条"的上下文 | "如乙方违反第 3.2 条，则按第 5.1 条处理" |
+| 协议 | 同合同，条款级语义单元较长 | 保密协议中的责任界定段落 |
+| 表格 | 表头 + 多行数据需要一起理解 | 一张工资表只有表头+几行，512 足够，但复杂报表需要更大 |
+| 流程表单 | 表单字段之间有逻辑依赖 | "如果选了 A，则 B 字段必填" |
+| 审批模板 | 审批节点和条件需要完整上下文 | "部门经理审批 → 财务审批 → 总经理审批" |
+| 通知/公告 | 通常是完整短文，不需要切分 | 一篇 800 字的通知，切成两块反而破坏阅读体验 |
+
+**工程权衡：**
+- chunk 越大，单块信息越完整，RAG 回答质量越高
+- chunk 越大，每块向量占用的内存越多，Milvus 搜索时需要加载的数据量越大
+- chunk 越大，总 chunk 数量越少，检索时的候选集越稀疏
+
+当前设计是**平衡策略**：默认 512 保证大多数场景可用，特殊文档类型放宽到 1024。
+
+### 32.3 分区策略：按 department 做 partition_key
+
+```python
+Milvus(
+    ...
+    partition_key_field="department",
+    num_partitions=4,
+)
+```
+
+**为什么按 department 分区？**
+- 本项目 ACL 的核心维度是"部门可见性"
+- 同一个部门的查询只会命中该部门的 partition，减少搜索数据量
+- Milvus 的 partition pruning 在服务端自动完成，不需要应用层干预
+
+**num_partitions=4 的考虑：**
+- 当前部门数量较少（HR、Finance、Tech 等）
+- 4 个分区足够覆盖现有部门，未来部门增加时可以调大
+- 分区数不是越多越好，每个分区都有管理开销
+
+### 本章测试题
+
+**题目 32**：本项目为什么选 HNSW 而非 IVF_PQ？如果未来数据量从 100 万涨到 1 亿，索引策略应该怎么调整？
+
+**答案**：当前选 HNSW 是因为数据量在百万级以下，HNSW 的查询速度（QPS ~1885）和召回率（~94%）是最优的，内存开销（3.24 GB）在可接受范围内。如果数据量涨到 1 亿，HNSW 的内存占用会达到约 450-600 GB，成本过高。此时应该评估切换到 IVF_SQ8（内存降至约 75-100 GB，召回率仅降 2-3%）或 IVF_PQ（内存降至约 30-60 GB，召回率降 7-10%）。如果预算允许，也可以增加 QueryNode 机器来分摊 HNSW 的内存压力。关键原则：一次只改一个变量，改后跑 benchmark 验证。
+
+---
+
+## 第33章：重难点——ACL 过滤在三套链路中的一致性
+
+### 33.1 这是安全红线，不是性能优化
+
+本项目的 `KnowledgeVectorStore.search()` 有三条检索路径：
+1. **dense 主路径**：`Milvus.max_marginal_relevance_search(expr=...)`
+2. **sparse 补充路径**：`_sparse_search(keywords=...)`
+3. **本地回退路径**：`_lexical_search()`（Milvus 不可用时）
+
+**核心安全约束：三条路径必须复用同一套 ACL 逻辑。**
+
+如果 Milvus 正常时用户只能看到 A 文档，但 Milvus 宕机后回退到本地检索时用户突然能看到 B 文档——这就是**权限漏洞**。
+
+### 33.2 dense 路径的 ACL 实现：Milvus expr
+
+```python
+def _build_milvus_filter(self, access_policy, *, history_lookup):
+    if access_policy is not None and access_policy.milvus_filter:
+        base = access_policy.milvus_filter
+    else:
+        parts = [f'status == "active"', "is_latest == true"]
+        base = " and ".join(parts)
+
+    if history_lookup:
+        # 放宽 is_latest 限制，允许命中历史版本
+        base = base.replace("is_latest == true",
+                            "is_latest == true or is_latest == false")
+    return base
+```
+
+**expr 表达式最终长什么样？**
+
+```
+status == "active" and is_latest == true
+    and (
+        visibility_scope == "public"
+        or (visibility_scope == "department" and department in ["HR"])
+        or (visibility_scope == "project" and project_ids in ["proj_001"])
+        or (visibility_scope == "private" and owner_user_id == "user_123")
+    )
+```
+
+这个表达式由 `AccessPolicyResolver`（`backend/app/services/access_policy_service.py`）统一生成，包含：
+- `status` 过滤：默认只搜 active 文档
+- `is_latest` 过滤：默认只搜最新版本
+- `visibility_scope` 分级：public / department / project / private
+
+### 33.3 本地回退路径的 ACL 实现：_document_passes_acl
+
+```python
+def _document_passes_acl(self, metadata, access_policy, *, history_lookup):
+    # 1. 状态过滤
+    status = metadata.get("status", "active")
+    if status not in {"active", "sync_pending"}:
+        if not history_lookup:
+            return False
+
+    # 2. 版本过滤
+    if not history_lookup and not metadata.get("is_latest", True):
+        return False
+
+    # 3. visibility_scope 分级过滤
+    if access_policy is None:
+        return True
+
+    scope = metadata.get("visibility_scope", "public")
+    if scope == "public":
+        return True
+    if scope == "department":
+        return metadata.get("department") in access_policy.allowed_departments
+    if scope == "project":
+        doc_projects = set(metadata.get("project_ids", []))
+        return bool(doc_projects & set(access_policy.allowed_project_ids))
+    if scope == "private":
+        if metadata.get("doc_id") in access_policy.can_read_private_doc_ids:
+            return True
+        return metadata.get("owner_user_id") == access_policy.user_id
+```
+
+### 33.4 为什么必须一致？不一致的后果是什么
+
+**一致性的要求：** `_document_passes_acl` 的返回值必须与 `_build_milvus_filter` 的 expr 语义完全等价。
+
+**不一致的典型场景：**
+
+| 场景 | Milvus expr（dense 路径） | 本地过滤（回退路径） | 后果 |
+|---|---|---|---|
+| A | 过滤了 deprecated 文档 | 忘了过滤 deprecated | Milvus 宕机后用户看到已作废文档 |
+| B | is_latest 为 False 不可见 | is_latest 没检查 | 用户看到过期版本，内容可能已失效 |
+| C | project scope 要求交集 | project scope 要求包含 | 部分 project 文档可见性不一致 |
+
+**本项目的保障措施：**
+1. `search()` 方法的签名统一接收 `access_policy` 参数，三条路径都从同一个对象读取权限
+2. `_build_milvus_filter` 和 `_document_passes_acl` 的判断顺序一致：先 status，再 is_latest，再 visibility_scope
+3. 单元测试中覆盖了 ACL 一致性校验（`test_milvus_client.py`）
+
+### 33.5 history_lookup 的特殊处理
+
+```python
+# dense 路径
+if history_lookup:
+    base = base.replace("is_latest == true",
+                        "is_latest == true or is_latest == false")
+
+# 本地回退路径
+if not history_lookup and not metadata.get("is_latest", True):
+    return False
+```
+
+**为什么 history_lookup 需要两套实现？**
+- dense 路径是**字符串替换**：修改 expr 表达式
+- 本地回退路径是**条件跳过**：直接绕过 is_latest 检查
+
+**风险点：** 如果有人在 `_build_milvus_filter` 中改了替换逻辑，但忘了同步改 `_document_passes_acl`，就会出现 history_lookup 模式下两套路径行为不一致。
+
+### 本章测试题
+
+**题目 33**：为什么 `_document_passes_acl` 必须与 `_build_milvus_filter` 的 expr 语义完全一致？如果 Milvus 正常时用户看不到某文档，但 Milvus 宕机后回退到本地检索时用户能看到，这意味着什么？
+
+**答案**：这是一个安全漏洞（权限窗口）。`_build_milvus_filter` 在 Milvus 服务端过滤候选文档，`_document_passes_acl` 在本地回退路径过滤候选文档。如果两者语义不一致，Milvus 可用和不可用时同一用户会看到不同的文档集合。这意味着攻击者可以通过制造 Milvus 故障（如网络攻击、资源耗尽）来绕过权限控制，访问本不该看到的文档。本项目的安全设计原则是：dense 路径、sparse 路径、本地回退路径必须复用同一套 ACL 逻辑，不允许各写一套过滤规则。
+
+---
+
+## 第34章：重难点——混合检索的 RRF 融合与 Rerank 调优
+
+### 34.1 为什么需要三路检索
+
+本项目 `KnowledgeVectorStore.search()` 实现了三路检索：
+
+| 路径 | 技术 | 召回什么 | 弥补 dense 的什么缺陷 |
+|---|---|---|---|
+| **dense** | HNSW + COSINE（Milvus） | 语义相似的 chunk | — |
+| **sparse** | keywords 命中评分（本地） | 包含关键词的 chunk | dense 对罕见词/专有名词召回不足 |
+| **本地回退** | token 重叠 + MMR（本地） | 词法匹配的 chunk | Milvus 不可用时兜底 |
+
+**dense 的盲区：**
+- 用户问"2024 年 Q3 财报中净利润是多少"，dense 可能召回"2023 年 Q4 财报"（语义相似但时间错误）
+- sparse 路径通过关键词 "2024"、"Q3"、"净利润" 可以精确定位目标文档
+
+**sparse 的盲区：**
+- 用户问"人工智能的发展趋势"，关键词可能只命中标题， miss 掉正文中语义相关但未出现关键词的段落
+- dense 路径通过语义向量可以召回这些段落
+
+### 34.2 RRF 融合公式与参数
+
+```python
+def _rrf_merge(self, *result_lists, rank_constant=60):
+    scores = {}
+    docs_by_id = {}
+
+    for results in result_lists:
+        for rank, item in enumerate(results, start=1):
+            cid = item.get("chunk_id", "")
+            scores[cid] = scores.get(cid, 0.0) + 1.0 / (rank_constant + rank)
+            docs_by_id[cid] = item
+
+    sorted_ids = sorted(scores, key=scores.get, reverse=True)
+    return [docs_by_id[cid] for cid in sorted_ids]
+```
+
+**公式：** `score = Σ(1 / (rank_constant + rank))`
+
+**rank_constant=60 的含义：**
+- 排名差异对最终得分的影响被"平滑"了
+- 第一名（rank=1）得分：1/61 ≈ 0.0164
+- 第十名（rank=10）得分：1/70 ≈ 0.0143
+- 差异很小，意味着**不迷信任何一路的排名**，给多路结果公平的融合机会
+
+**为什么不用简单加权平均？**
+- dense 和 sparse 的得分尺度不同（一个是余弦相似度 0-1，一个是关键词命中比例 0-1）
+- 直接加权会导致某一路因得分偏高而主导结果
+- RRF 只依赖排名，不依赖原始得分，天然消除尺度差异
+
+### 34.3 bias_mode：控制 dense 与 sparse 的权重
+
+```python
+if bias_mode == "semantic_bias":
+    dense_top_k = int(top_k * 1.5)
+    sparse_top_k = max(1, int(top_k * 0.5))
+elif bias_mode == "keyword_bias":
+    dense_top_k = max(1, int(top_k * 0.5))
+    sparse_top_k = int(top_k * 1.5)
+```
+
+| 模式 | dense 候选数 | sparse 候选数 | 适用场景 |
+|---|---|---|---|
+| **balanced**（默认） | top_k | top_k | 通用场景 |
+| **semantic_bias** | 1.5×top_k | 0.5×top_k | 用户问的是概念、原理、趋势 |
+| **keyword_bias** | 0.5×top_k | 1.5×top_k | 用户问的是具体数据、编号、人名 |
+
+**设计意图：**
+- bias_mode 不是修改 RRF 公式，而是**在融合前调整各路输入的规模**
+- semantic_bias 时给 dense 更多候选，因为语义搜索更适合回答开放性问题
+- keyword_bias 时给 sparse 更多候选，因为关键词匹配更适合回答精确问题
+
+### 34.4 Rerank 精排：为什么 RRF 之后还需要一次排序
+
+```python
+merged = self._rrf_merge(dense_results, sparse_results,
+                         rank_constant=self._settings.knowledge_rrf_rank_constant)
+reranked = self._rerank_service.rerank(query, merged, top_k=top_k, profile=effective_profile)
+```
+
+**RRF 的问题：**
+- RRF 只考虑排名，不考虑查询与文档的实际语义相关性
+- 两个文档在各自路径中排名相同，RRF 会给它们同样的融合得分
+- 但其中一个可能与查询更相关
+
+**Rerank 的作用：**
+- 用一个轻量级的交叉编码器（Cross-Encoder）或语义模型，重新计算"查询-文档"的相关性得分
+- 这个得分比 RRF 的间接排名更准确
+- 最终输出 Top-K 给 LLM 生成阶段
+
+**本项目的 Rerank 配置：**
+
+```python
+# backend/app/core/config.py
+knowledge_rerank_top_k: int = 5           # rerank 后最终返回 5 条
+knowledge_rerank_input_max: int = 50      # 标准档位输入 50 条候选
+knowledge_rerank_input_high_recall_max: int = 80  # 高召回档位输入 80 条候选
+```
+
+### 34.5 重难点总结：调优时的依赖链
+
+混合检索的调优不是调一个参数，而是调一条**依赖链**：
+
+```
+chunk_size ──→ 影响单块信息密度 ──→ 影响 Embedding 质量 ──→ 影响 dense 召回
+top_k ──→ 决定候选规模 ──→ 影响 dense/sparse 的输入规模 ──→ 影响 RRF 融合质量
+bias_mode ──→ 调整 dense/sparse 比例 ──→ 影响 RRF 各路输入权重
+rank_constant ──→ 控制 RRF 平滑度 ──→ 影响多路融合公平性
+rerank_input_max ──→ 控制 rerank 的输入规模 ──→ 影响最终排序精度
+```
+
+**调优原则：** 一次只动一个参数，用真实查询集跑 A/B 测试，观察召回率和回答质量。
+
+### 本章测试题
+
+**题目 34**：RRF 融合为什么用 `rank_constant=60` 而不是简单对 dense 和 sparse 的原始得分取平均？bias_mode 的设计意图是什么？
+
+**答案**：RRF 用排名而非原始得分，是因为 dense 路径（余弦相似度，范围 0-1）和 sparse 路径（关键词命中比例，范围 0-1）的得分尺度虽然数值范围相同，但分布特征不同——dense 的 top 结果得分通常非常接近（如 0.92 vs 0.91），而 sparse 的得分离散度更大。直接加权平均会导致某一路因得分分布特征而主导结果。RRF 通过 `1/(rank_constant + rank)` 只依赖排名位置，天然消除尺度差异；rank_constant=60 使排名差异对最终得分的影响较小，给多路结果公平的融合机会。bias_mode 的设计意图是在 RRF 融合前调整各路输入的候选规模：semantic_bias 扩大 dense 候选数（适合概念性问题），keyword_bias 扩大 sparse 候选数（适合精确数据查询），balanced 保持平衡。
+
+---
+
 > 本文档完。如有疑问，参考官方文档：https://milvus.io/docs
