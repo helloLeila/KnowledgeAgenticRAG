@@ -1939,3 +1939,74 @@ print(f"Shards: {collection.get('shards_num', 'unknown')}")
 
 ---
 
+## 第29章：2026 年选型建议与技术趋势
+
+### 29.1 选型决策树
+
+```
+你有 PostgreSQL 吗？
+├─ 是 → 数据量 < 1000万？
+│      ├─ 是 → pgvector（先试试，不够再换）
+│      └─ 否 → 专用向量数据库
+└─ 否 → 专用向量数据库
+
+专用向量数据库选哪个？
+├─ 需要亿级规模 / K8s 环境 → Milvus
+├─ 需要最快延迟 / 复杂过滤 → Qdrant
+├─ 需要混合搜索 / 知识图谱 → Weaviate
+├─ 零运维团队 / 预算充足 → Pinecone
+└─ 欧盟合规 / 数据驻留 → Qdrant 或 Weaviate 自托管
+```
+
+### 29.2 2026 年技术趋势
+
+**趋势一：稀疏向量（Sparse Vector）成为标配**
+- Milvus 2.5+ 原生支持 SPARSE_FLOAT_VECTOR
+- BM25 + Dense Vector 的混合搜索成为 RAG 最佳实践
+
+**趋势二：量化技术降低成本**
+- IVF_SQ8 可以把内存成本降低 70%
+- BFLOAT16_VECTOR 在精度损失极小的情况下省 50% 内存
+- 十亿级向量从"不可能"变成"可行"
+
+**趋势三：过滤搜索成为性能分水岭**
+- 2026 年研究表明：无过滤的 ANN benchmark 不能反映生产性能
+- 带 metadata filter 的查询，IVF_FLAT 可能比 HNSW 更快
+- 选型时必须测试带过滤的场景
+
+**趋势四：Woodpecker WAL 简化运维**
+- Milvus 2.6 引入 Woodpecker，零磁盘 WAL
+- 不再需要维护 Pulsar/Kafka，降低运维复杂度
+
+### 29.3 Milvus 的优势与劣势
+
+**优势：**
+- 开源、云原生、水平扩展
+- 亿级向量标准方案
+- 丰富的索引类型（CPU + GPU）
+- 活跃的社区（GitHub 30k+ stars）
+
+**劣势：**
+- 运维复杂（etcd + MinIO + Proxy + Coordinator + Worker）
+- 学习曲线陡峭
+- 单节点部署过重
+
+### 29.4 何时选 Milvus
+
+| 情况 | 建议 |
+|---|---|
+| 向量数据 > 1 亿 | 强烈建议 Milvus |
+| 已在用 Kubernetes | Milvus 是最佳选择 |
+| 需要 GPU 加速 | Milvus 原生支持 |
+| 需要多租户 + 细粒度权限 | Milvus RBAC 完善 |
+| 向量数据 < 100 万 | 过度设计，用 pgvector 或 Chroma |
+| 无运维团队 | 考虑 Zilliz Cloud（Milvus 托管版） |
+
+### 本章测试题
+
+**题目 30**：2026 年向量数据库的四大技术趋势是什么？为什么说"无过滤的 ANN benchmark 不能反映生产性能"？
+
+**答案**：四大趋势：1）稀疏向量（Sparse Vector）成为 RAG 标配，BM25 + Dense Vector 混合搜索成熟；2）量化技术（IVF_SQ8、BFLOAT16）大幅降低内存成本，使十亿级向量可行；3）过滤搜索成为性能分水岭，带 metadata filter 的查询在生产中比裸 ANN 更常见；4）Woodpecker WAL 简化运维，不再需要维护 Pulsar/Kafka。无过滤的 ANN benchmark 不能反映生产性能，因为真实 RAG 查询几乎都带有 metadata filter（如按部门、日期、权限过滤），而过滤会显著改变不同索引的相对性能（如低选择性过滤时 IVF_FLAT 可能比 HNSW 更快）。
+
+---
+
