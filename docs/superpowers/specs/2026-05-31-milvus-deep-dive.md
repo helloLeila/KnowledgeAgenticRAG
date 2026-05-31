@@ -5,6 +5,85 @@
 
 ---
 
+---
+
+## 专业术语总索引
+
+> 按类别组织，方便快速查阅。每个术语标注了首次出现的章节。
+
+### 架构与组件
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 向量数据库 | Vector Database | Vector DB | 第2章 |
+| 访问层 | Access Layer | — | 第5章 |
+| 协调层 | Coordinator Service | — | 第5章 |
+| 流式节点 | Streaming Node | — | 第5章 |
+| 查询节点 | Query Node | — | 第5章 |
+| 数据节点 | Data Node | — | 第5章 |
+| 元数据存储 | Meta Storage | — | 第5章 |
+| 对象存储 | Object Storage | — | 第5章 |
+| 写前日志 | Write-Ahead Log | WAL | 第5章 |
+
+### 索引与算法
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 近似最近邻搜索 | Approximate Nearest Neighbor Search | ANN Search | 第2章 |
+| 分层导航小世界 | Hierarchical Navigable Small World | HNSW | 第16章 |
+| 倒排文件索引 | Inverted File Index | IVF | 第16章 |
+| 乘积量化 | Product Quantization | PQ | 第16章 |
+| 标量量化 | Scalar Quantization | SQ / SQ8 | 第16章 |
+| 暴力搜索 | Brute Force / FLAT | FLAT | 第16章 |
+| 磁盘优化近似最近邻 | Disk-optimized Approximate Nearest Neighbor | DISKANN | 第16章 |
+| GPU 加速倒排文件 | GPU-accelerated Inverted File Index | GPU_IVF | 第16章 |
+| 最大边际相关性 | Maximal Marginal Relevance | MMR | 第31章 |
+| 倒数排名融合 | Reciprocal Rank Fusion | RRF | 第34章 |
+
+### 度量与搜索
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 余弦相似度 | Cosine Similarity | COSINE | 第16章 |
+| 欧氏距离 | Euclidean Distance / L2 Distance | L2 | 第16章 |
+| 内积 | Inner Product | IP | 第16章 |
+| 海明距离 | Hamming Distance | HAMMING | 第20章 |
+| 杰卡德距离 | Jaccard Distance | JACCARD | 第20章 |
+| BM25 评分 | Best Match 25 | BM25 | 第20章 |
+
+### 一致性与权限
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 强一致性 | Strong Consistency | — | 第23章 |
+| 有界旧值 | Bounded Staleness | — | 第23章 |
+| 会话一致性 | Session Consistency | — | 第23章 |
+| 最终一致性 | Eventual Consistency | — | 第23章 |
+| 基于角色的访问控制 | Role-Based Access Control | RBAC | 第24章 |
+| 访问控制列表 | Access Control List | ACL | 第31章 |
+| 时间戳服务器 | Timestamp Oracle | TSO | 第7章 |
+
+### 数据存储
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 增长中数据段 | Growing Segment | — | 第10章 |
+| 密封数据段 | Sealed Segment | — | 第10章 |
+| 分片 | Shard | — | 第10章 |
+| 分区 | Partition | — | 第25章 |
+
+### 项目专有
+
+| 术语 | 说明 | 首次出现 |
+|---|---|---|
+| KnowledgeVectorStore | 本项目的 Milvus 封装类，实现三副本容错 | 第31章 |
+| AccessPolicy | 统一访问策略对象，包含 milvus_filter 字段 | 第31章 |
+| AccessPolicyResolver | 把用户上下文解析为 AccessPolicy 的服务 | 第31章 |
+| ChunkingStrategyResolver | 根据文档类型自动匹配 chunk 参数 | 第32章 |
+| bias_mode | 检索偏向开关：balanced / semantic_bias / keyword_bias | 第34章 |
+
+---
+
 ## 第0章：系统视角——Milvus 知识体系全景图
 
 ### 0.1 为什么需要一张全景图
@@ -2696,6 +2775,86 @@ rerank_input_max ──→ 控制 rerank 的输入规模 ──→ 影响最终�
 **题目 34**：RRF 融合为什么用 `rank_constant=60` 而不是简单对 dense 和 sparse 的原始得分取平均？bias_mode 的设计意图是什么？
 
 **答案**：RRF 用排名而非原始得分，是因为 dense 路径（余弦相似度，范围 0-1）和 sparse 路径（关键词命中比例，范围 0-1）的得分尺度虽然数值范围相同，但分布特征不同——dense 的 top 结果得分通常非常接近（如 0.92 vs 0.91），而 sparse 的得分离散度更大。直接加权平均会导致某一路因得分分布特征而主导结果。RRF 通过 `1/(rank_constant + rank)` 只依赖排名位置，天然消除尺度差异；rank_constant=60 使排名差异对最终得分的影响较小，给多路结果公平的融合机会。bias_mode 的设计意图是在 RRF 融合前调整各路输入的候选规模：semantic_bias 扩大 dense 候选数（适合概念性问题），keyword_bias 扩大 sparse 候选数（适合精确数据查询），balanced 保持平衡。
+
+---
+
+
+---
+
+## 专业术语总索引
+
+> 按类别组织，方便快速查阅。每个术语标注了首次出现的章节。
+
+### 架构与组件
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 向量数据库 | Vector Database | Vector DB | 第2章 |
+| 访问层 | Access Layer | — | 第5章 |
+| 协调层 | Coordinator Service | — | 第5章 |
+| 流式节点 | Streaming Node | — | 第5章 |
+| 查询节点 | Query Node | — | 第5章 |
+| 数据节点 | Data Node | — | 第5章 |
+| 元数据存储 | Meta Storage | — | 第5章 |
+| 对象存储 | Object Storage | — | 第5章 |
+| 写前日志 | Write-Ahead Log | WAL | 第5章 |
+
+### 索引与算法
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 近似最近邻搜索 | Approximate Nearest Neighbor Search | ANN Search | 第2章 |
+| 分层导航小世界 | Hierarchical Navigable Small World | HNSW | 第16章 |
+| 倒排文件索引 | Inverted File Index | IVF | 第16章 |
+| 乘积量化 | Product Quantization | PQ | 第16章 |
+| 标量量化 | Scalar Quantization | SQ / SQ8 | 第16章 |
+| 暴力搜索 | Brute Force / FLAT | FLAT | 第16章 |
+| 磁盘优化近似最近邻 | Disk-optimized Approximate Nearest Neighbor | DISKANN | 第16章 |
+| GPU 加速倒排文件 | GPU-accelerated Inverted File Index | GPU_IVF | 第16章 |
+| 最大边际相关性 | Maximal Marginal Relevance | MMR | 第31章 |
+| 倒数排名融合 | Reciprocal Rank Fusion | RRF | 第34章 |
+
+### 度量与搜索
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 余弦相似度 | Cosine Similarity | COSINE | 第16章 |
+| 欧氏距离 | Euclidean Distance / L2 Distance | L2 | 第16章 |
+| 内积 | Inner Product | IP | 第16章 |
+| 海明距离 | Hamming Distance | HAMMING | 第20章 |
+| 杰卡德距离 | Jaccard Distance | JACCARD | 第20章 |
+| BM25 评分 | Best Match 25 | BM25 | 第20章 |
+
+### 一致性与权限
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 强一致性 | Strong Consistency | — | 第23章 |
+| 有界旧值 | Bounded Staleness | — | 第23章 |
+| 会话一致性 | Session Consistency | — | 第23章 |
+| 最终一致性 | Eventual Consistency | — | 第23章 |
+| 基于角色的访问控制 | Role-Based Access Control | RBAC | 第24章 |
+| 访问控制列表 | Access Control List | ACL | 第31章 |
+| 时间戳服务器 | Timestamp Oracle | TSO | 第7章 |
+
+### 数据存储
+
+| 术语 | 英文全称 | 缩写 | 首次出现 |
+|---|---|---|---|
+| 增长中数据段 | Growing Segment | — | 第10章 |
+| 密封数据段 | Sealed Segment | — | 第10章 |
+| 分片 | Shard | — | 第10章 |
+| 分区 | Partition | — | 第25章 |
+
+### 项目专有
+
+| 术语 | 说明 | 首次出现 |
+|---|---|---|
+| KnowledgeVectorStore | 本项目的 Milvus 封装类，实现三副本容错 | 第31章 |
+| AccessPolicy | 统一访问策略对象，包含 milvus_filter 字段 | 第31章 |
+| AccessPolicyResolver | 把用户上下文解析为 AccessPolicy 的服务 | 第31章 |
+| ChunkingStrategyResolver | 根据文档类型自动匹配 chunk 参数 | 第32章 |
+| bias_mode | 检索偏向开关：balanced / semantic_bias / keyword_bias | 第34章 |
 
 ---
 
