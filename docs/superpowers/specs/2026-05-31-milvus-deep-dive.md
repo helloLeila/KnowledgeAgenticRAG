@@ -906,3 +906,80 @@ Collection 就像**Excel 工作表**：
 
 ---
 
+## 第15章：DataType 字段类型详解
+
+### 15.1 完整类型列表
+
+| DataType | 说明 | 示例 |
+|---|---|---|
+| `DataType.INT8` | 8 位有符号整数 | -128 ~ 127 |
+| `DataType.INT16` | 16 位有符号整数 | -32768 ~ 32767 |
+| `DataType.INT32` | 32 位有符号整数 | 普通整数 |
+| `DataType.INT64` | 64 位有符号整数 | 长整数、时间戳 |
+| `DataType.FLOAT` | 32 位浮点数 | 小数 |
+| `DataType.DOUBLE` | 64 位浮点数 | 高精度小数 |
+| `DataType.BOOL` | 布尔值 | True / False |
+| `DataType.VARCHAR` | 变长字符串 | 需指定 `max_length` |
+| `DataType.JSON` | JSON 对象 | 存嵌套结构 |
+| `DataType.ARRAY` | 数组 | 需指定元素类型 |
+| `DataType.FLOAT_VECTOR` | 32 位浮点向量 | 最常见的向量类型 |
+| `DataType.FLOAT16_VECTOR` | 16 位半精度向量 | 省内存 |
+| `DataType.BFLOAT16_VECTOR` | Brain Float 16 向量 | 省内存，精度损失小 |
+| `DataType.SPARSE_FLOAT_VECTOR` | 稀疏向量 | 关键词搜索、BM25 |
+| `DataType.BINARY_VECTOR` | 二进制向量 | 图像哈希、海明距离 |
+
+### 15.2 向量字段类型的选择
+
+| 类型 | 内存占用 | 精度 | 适用场景 |
+|---|---|---|---|
+| `FLOAT_VECTOR` | 基准（1x） | 最高 | 通用场景 |
+| `FLOAT16_VECTOR` | 0.5x | 中等 | 内存敏感 |
+| `BFLOAT16_VECTOR` | 0.5x | 较好 | 推荐替代 FLOAT16 |
+| `SPARSE_FLOAT_VECTOR` | 极省（只存非零值） | 高 | 关键词/文本搜索 |
+| `BINARY_VECTOR` | 0.03x（1/32） | 低 | 图像指纹、近似去重 |
+
+### 15.3 VARCHAR 长度限制
+
+```python
+schema.add_field(
+    field_name="text",
+    datatype=DataType.VARCHAR,
+    max_length=65535  # 最大值 65535
+)
+```
+
+**注意：**
+- VARCHAR 存储的是**字节数**不是字符数
+- 中文字符通常占 3 字节（UTF-8）
+- `max_length=65535` 实际能存约 2 万汉字
+- 超长文本建议存外部存储（如对象存储），Milvus 只存摘要或 ID
+
+### 15.4 JSON 字段
+
+```python
+schema.add_field(
+    field_name="metadata",
+    datatype=DataType.JSON
+)
+
+# 插入时
+client.insert(collection_name="docs", data=[{
+    "vector": [...],
+    "metadata": {"author": "张三", "tags": ["AI", "RAG"]}
+}])
+
+# 查询时过滤
+client.query(
+    collection_name="docs",
+    filter='metadata["author"] == "张三"'
+)
+```
+
+### 本章测试题
+
+**题目 16**：`VARCHAR` 的 `max_length=65535` 实际能存储多少个汉字？为什么？超长文本应该怎么处理？
+
+**答案**：UTF-8 编码下每个汉字通常占 3 字节，所以 65535 字节约能存储 2 万汉字（65535 ÷ 3 ≈ 21845）。超长文本不应直接存入 Milvus VARCHAR 字段，建议将全文存储在外部存储（如对象存储、文件系统或 Elasticsearch），Milvus 中只存文档 ID、摘要或分块后的短文本片段。
+
+---
+
