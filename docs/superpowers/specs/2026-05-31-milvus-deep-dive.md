@@ -385,3 +385,61 @@ Coordinator 就像**餐厅经理**：
 
 ---
 
+## 第8章：Worker Nodes（工作节点）详解
+
+### 8.1 三种 Worker Node
+
+Worker Nodes 是**执行指令的"手脚"**，它们是无状态的，因为存储/计算已经分离。
+
+| Worker Node | 角色 | 处理的数据 |
+|---|---|---|
+| **Streaming Node** | 流式节点 | 实时写入的 growing data（增长中数据） |
+| **Query Node** | 查询节点 | 历史 sealed data（密封数据） |
+| **Data Node** | 数据节点 | 离线 compaction、索引构建 |
+
+### 8.2 Streaming Node
+
+Streaming Node 是**分片级的小脑**：
+- 提供分片级别的一致性
+- 通过 WAL 实现故障恢复
+- 处理 growing data 的查询（刚写入但还没密封的数据）
+- 把 growing data 转换成 sealed data（密封数据）
+
+**Growing data vs Sealed data：**
+- Growing data：刚 insert 进去，还在内存里，可以被搜到
+- Sealed data：达到一定大小或时间后，被压缩成 segment，存到对象存储
+
+### 8.3 Query Node
+
+Query Node 是**查询的主力**：
+- 从对象存储加载 sealed data
+- 加载索引文件到内存
+- 执行向量搜索
+- 返回中间结果给 Proxy
+
+Query Node 的数量直接决定查询吞吐量。Query Node 越多，能同时处理的查询越多。
+
+### 8.4 Data Node
+
+Data Node 是**后台勤杂工**：
+- Compaction：把小 segment 合并成大 segment，减少查询时的随机 IO
+- 索引构建：为 sealed data 构建 ANN 索引（HNSW、IVF 等）
+- 数据清理：删除过期数据
+
+Data Node 不参与实时查询，只在后台干活。
+
+### 8.5 小白理解
+
+Worker Nodes 就像**餐厅后厨团队**：
+- Streaming Node = **备菜台**：处理刚到的订单，先把菜备好
+- Query Node = **炒菜师傅**：真正做菜（搜索），手艺好坏直接影响上菜速度
+- Data Node = **清洁/备料组**：闲时整理冰箱、切好明天的食材（compaction、建索引）
+
+### 本章测试题
+
+**题目 9**：Streaming Node 和 Query Node 分别处理什么数据？为什么搜索时要同时查这两个节点？
+
+**答案**：Streaming Node 处理 Growing data（刚写入、在内存中、尚未密封的数据），Query Node 处理 Sealed data（已 Flush、在对象存储中、已建索引的数据）。搜索时同时查两者是因为 Milvus 要保证"写入立即可搜"的语义——刚写入但尚未密封的数据必须能被搜到，所以两个来源的结果都要合并。
+
+---
+
