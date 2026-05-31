@@ -513,3 +513,74 @@ Storage 层就像**餐厅的仓库系统**：
 
 ---
 
+## 第10章：数据流——Insert（写入路径）
+
+### 10.1 完整写入流程
+
+```
+Client → Proxy → Streaming Node → WAL → Growing Segment → Flush → Sealed Segment → Object Storage
+                                                          ↓
+                                                    Data Node → Build Index → Object Storage
+```
+
+### 10.2 步骤拆解
+
+**Step 1：Client 发送 insert 请求**
+
+```python
+client.insert(collection_name="docs", data=[{"vector": [...], "text": "..."}])
+```
+
+**Step 2：Proxy 接收并验证**
+- 检查 Collection 是否存在
+- 检查字段类型是否匹配
+- 分配时间戳（向 Coordinator 申请 TSO）
+
+**Step 3：路由到 Streaming Node**
+- Proxy 根据主键哈希，决定数据去哪个 Streaming Node（分片）
+
+**Step 4：写入 WAL**
+- Streaming Node 先把操作写到 WAL（Pulsar/Kafka/Woodpecker）
+- 这是"写前日志"，保证数据不会丢
+
+**Step 5：写入 Growing Segment**
+- 数据进入内存中的 Growing Segment
+- 此时数据已经可以**被搜索到**（但性能不如密封后的数据）
+
+**Step 6：Flush → Sealed Segment**
+- Growing Segment 达到阈值（大小或时间），被 Flush
+- 数据被压缩成 Sealed Segment，存到 Object Storage
+
+**Step 7：Data Node 后台建索引**
+- Data Node 从 Object Storage 读取 Sealed Segment
+- 构建 ANN 索引（HNSW、IVF 等）
+- 索引文件写回 Object Storage
+
+### 10.3 关键概念
+
+**Segment（段）**：Milvus 存储数据的基本单位。一个 Collection 包含多个 Segment，每个 Segment 是一批数据的集合。
+
+**Growing Segment**：还在增长的段，数据在内存中，没建索引。
+
+**Sealed Segment**：已经密封的段，数据在对象存储中，有索引，查询更快。
+
+**Flush**：手动或自动把 Growing Segment 变成 Sealed Segment 的操作。
+
+### 10.4 小白理解
+
+Insert 就像**餐厅点单流程**：
+1. 客人下单（Client insert）
+2. 前台确认菜单有效（Proxy 验证）
+3. 小票机打单（写入 WAL）
+4. 备菜台开始准备（Growing Segment）
+5. 到一定数量后，整单送进厨房（Flush）
+6. 清洁组整理厨房、切好备料（Data Node 建索引）
+
+### 本章测试题
+
+**题目 11**：Growing Segment 和 Sealed Segment 的主要区别是什么？Data Node 在写入流程中起什么作用？
+
+**答案**：Growing Segment 是刚写入、仍在内存中、尚未密封的数据段，可以被搜索但无索引；Sealed Segment 是达到阈值后 Flush 到 Object Storage 的数据段，已建 ANN 索引，查询性能更好。Data Node 在后台负责离线任务：把小 Segment 合并成大 Segment（compaction）以减少查询时的随机 IO，并为 Sealed Segment 构建 ANN 索引。
+
+---
+
