@@ -1398,3 +1398,77 @@ index_params.add_index(
 
 ---
 
+## 第21章：向量搜索参数调优
+
+### 21.1 搜索 API 完整参数
+
+```python
+results = client.search(
+    collection_name="docs",
+    data=[[0.1, 0.2, ...]],      # 查询向量
+    limit=10,                     # 返回多少条
+    output_fields=["text", "id"], # 返回哪些字段
+    filter='department == "HR"', # 标量过滤条件
+    search_params={
+        "metric_type": "COSINE",
+        "params": {"ef": 64}     # 索引特定参数
+    }
+)
+```
+
+### 21.2 HNSW 搜索调优
+
+| 参数 | 效果 | 建议 |
+|---|---|---|
+| `ef` | 候选集大小 | 越大召回率越高。建议 `ef ≥ limit`，默认 64 |
+| `limit` | 返回数量 | RAG 场景通常 3-10 |
+
+调优公式：
+```
+ef = max(64, limit × 2)
+```
+
+### 21.3 IVF 搜索调优
+
+| 参数 | 效果 | 建议 |
+|---|---|---|
+| `nprobe` | 查几个簇 | 越多越精确。建议 `nprobe = nlist / 16` |
+
+例如 `nlist=128`，则 `nprobe=8`。
+
+### 21.4 召回率 vs 速度的平衡
+
+```
+高召回率 + 慢速度  → 增大 ef（HNSW）或 nprobe（IVF）
+低召回率 + 快速度  → 减小 ef 或 nprobe
+```
+
+**生产环境建议：**
+- 先用默认值跑 benchmark
+- 测量召回率（Recall@K）
+- 如果召回率 < 90%，逐步增大参数
+- 如果速度太慢，逐步减小参数
+
+### 21.5 批量搜索优化
+
+```python
+# 一次搜多个向量，比多次单查快很多
+results = client.search(
+    collection_name="docs",
+    data=[
+        [0.1, 0.2, ...],  # 查询 1
+        [0.3, 0.4, ...],  # 查询 2
+        [0.5, 0.6, ...],  # 查询 3
+    ],
+    limit=10
+)
+```
+
+### 本章测试题
+
+**题目 22**：HNSW 搜索时 `ef` 参数和 `limit` 参数的关系是什么？给出一个生产环境的调优公式。
+
+**答案**：`ef` 是搜索时的候选集大小，`limit` 是最终返回的结果数量。`ef` 必须大于等于 `limit`，否则搜索质量会严重下降。生产环境的调优公式为：`ef = max(64, limit × 2)`。如果召回率不足，可以逐步增大 ef；如果延迟过高，可以逐步减小 ef。
+
+---
+
