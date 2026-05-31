@@ -1472,3 +1472,85 @@ results = client.search(
 
 ---
 
+## 第22章：标量过滤与混合搜索
+
+### 22.1 什么是标量过滤
+
+标量过滤（Scalar Filtering）是在向量搜索的同时，对非向量字段做条件筛选。
+
+**示例：**
+- "找和这段代码语义相似的文档，但只搜技术部的"
+- "找和这个问题相关的知识，但只搜 2024 年的"
+
+### 22.2 过滤语法
+
+```python
+# 等于
+filter='department == "HR"'
+
+# 不等于
+filter='department != "HR"'
+
+# 范围
+filter='year >= 2020 && year <= 2024'
+
+# 包含（数组）
+filter='tags in ["AI", "ML"]'
+
+# 逻辑组合
+filter='department == "HR" && year >= 2023'
+
+# JSON 字段
+filter='metadata["author"] == "张三"'
+```
+
+### 22.3 过滤对性能的影响
+
+**2026 年研究发现：**
+- 对于**低选择性过滤**（过滤后还剩很多数据），IVF_FLAT 可能比 HNSW 更快
+- 因为 IVF_FLAT 的 partition-based 结构天然适合先过滤再搜索
+- HNSW 的 graph 结构在过滤时会"破坏"图的连通性，导致搜索质量下降
+
+来源：arXiv:2602.11443（2026 年 2 月，Filtered ANN Search 论文）
+
+### 22.4 给标量字段加索引
+
+```python
+# 给常用过滤字段加 INVERTED 索引，加速过滤
+index_params.add_index(
+    field_name="department",
+    index_type="INVERTED"
+)
+```
+
+如果不加索引，Milvus 会在过滤时逐个比较，速度很慢。
+
+### 22.5 混合搜索（Hybrid Search）
+
+混合搜索 = Dense Vector（语义）+ Sparse Vector（关键词）同时搜索：
+
+```python
+# 创建两个向量字段
+schema.add_field("dense_vector", DataType.FLOAT_VECTOR, dim=768)
+schema.add_field("sparse_vector", DataType.SPARSE_FLOAT_VECTOR)
+
+# 分别建索引
+index_params.add_index("dense_vector", index_type="HNSW", metric_type="COSINE")
+index_params.add_index("sparse_vector", index_type="SPARSE_INVERTED_INDEX", metric_type="BM25")
+
+# 混合搜索（需要自行做结果融合，如 RRF）
+# Milvus 2.5+ 支持原生 hybrid search API
+```
+
+混合搜索对 RAG 非常重要：
+- Dense Vector 捕获语义（"人工智能" ≈ "AI"）
+- Sparse Vector 捕获精确匹配（产品编号、人名、术语）
+
+### 本章测试题
+
+**题目 23**：2026 年研究发现，带 metadata filter 的查询中，什么情况下 IVF_FLAT 可能比 HNSW 更快？原因是什么？
+
+**答案**：在低选择性过滤场景（过滤后仍然剩下大量数据）中，IVF_FLAT 可能比 HNSW 更快。原因是 IVF_FLAT 的 partition-based（分区）结构天然适合先过滤再搜索；而 HNSW 的 graph 结构在过滤时会破坏图的连通性，导致搜索结果质量下降。来源：arXiv:2602.11443（2026 年 2 月）。
+
+---
+
