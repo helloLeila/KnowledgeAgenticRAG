@@ -1235,3 +1235,72 @@ IVF 就像**图书馆的分类系统**：
 
 ---
 
+## 第19章：GPU 索引与 DiskANN
+
+### 19.1 GPU_IVF_FLAT / GPU_IVF_PQ
+
+Milvus 支持用 NVIDIA GPU 加速 IVF 索引：
+
+```python
+index_params.add_index(
+    field_name="vector",
+    index_type="GPU_IVF_FLAT",
+    metric_type="COSINE",
+    params={"nlist": 1024}
+)
+```
+
+**特点：**
+- GPU 并行处理大批量查询
+- 适合批量任务（如离线索引构建）
+- 需要 NVIDIA 显卡和 CUDA
+
+### 19.2 GPU_CAGRA
+
+GPU_CAGRA 是 NVIDIA 为 GPU 优化的图索引：
+
+```python
+index_params.add_index(
+    field_name="vector",
+    index_type="GPU_CAGRA",
+    metric_type="COSINE",
+    params={
+        "intermediate_graph_degree": 64,
+        "graph_degree": 32
+    }
+)
+```
+
+**2026 年研究发现：**
+- GPU_CAGRA 相比 CPU HNSW，吞吐量仅提升 1.04 倍
+- 但占用 70GB GPU 内存
+- 结论：对于 RAG 场景，GPU 内存更适合留给 LLM 推理，而不是向量索引
+
+来源：arXiv:2603.10765（2026 年 3 月）
+
+### 19.3 DiskANN
+
+DiskANN 是微软研究院开发的**磁盘感知图索引**：
+- 数据存在磁盘上，只把索引结构加载到内存
+- 支持**十亿级**向量的单机搜索
+- 查询时通过预取和缓存减少磁盘 IO
+
+**适用场景：**
+- 向量数据太大，内存放不下
+- 查询延迟要求不极端（可以接受几十毫秒）
+- 单机构建超大规模索引
+
+### 19.4 2026 年 GPU 索引建议
+
+- **有 GPU 但数据量 < 1 亿**：用 CPU HNSW 即可，GPU 留给模型推理
+- **数据量 > 10 亿，批量查询为主**：考虑 GPU_IVF_PQ
+- **内存极度受限，延迟要求不高**：考虑 DiskANN
+
+### 本章测试题
+
+**题目 20**：2026 年研究发现，RAG 场景中使用 GPU_CAGRA 相比 CPU HNSW 的 ROI 如何？实际建议是什么？
+
+**答案**：arXiv:2603.10765（2026 年 3 月）的研究表明，GPU_CAGRA 相比 CPU HNSW 的吞吐量仅提升约 1.04 倍，但需要占用约 70GB GPU 内存。考虑到 RAG 场景中 GPU 内存更适合分配给 LLM 推理（模型加载和生成），使用 GPU 做向量索引的 ROI 很低。实际建议是：有 GPU 但数据量 < 1 亿时，用 CPU HNSW 即可，把 GPU 留给模型推理；只有在超大规模（>10 亿）批量查询场景下才考虑 GPU_IVF_PQ。
+
+---
+
