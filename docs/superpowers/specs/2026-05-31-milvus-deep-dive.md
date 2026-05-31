@@ -1554,3 +1554,61 @@ index_params.add_index("sparse_vector", index_type="SPARSE_INVERTED_INDEX", metr
 
 ---
 
+## 第23章：Consistency Level（一致性级别）
+
+### 23.1 什么是 Consistency Level
+
+Milvus 是分布式系统，写入的数据不会立刻被所有节点看到。Consistency Level 定义了**写入后多久能被读到**。
+
+### 23.2 四种级别
+
+| 级别 | 名称 | 含义 | 适用场景 |
+|---|---|---|---|
+| **Strong** | 强一致性 | 写入立即可见，保证所有查询读到最新数据 | 金融、关键业务 |
+| **Bounded Staleness** | 有界旧值 | 数据可能在一定时间内不是最新，但会追上 | 大多数生产环境 |
+| **Session** | 会话一致性 | 同一会话的写入立即可见，其他会话可能延迟 | 用户个人操作 |
+| **Eventually** | 最终一致性 | 不保证即时可见，但最终会一致 | 日志、监控、对实时性要求低 |
+
+### 23.3 如何设置
+
+```python
+# 创建 Collection 时指定
+client.create_collection(
+    collection_name="docs",
+    schema=schema,
+    consistency_level="Bounded"  # Strong / Bounded / Session / Eventually
+)
+
+# 搜索时覆盖
+results = client.search(
+    collection_name="docs",
+    data=[[...]],
+    consistency_level="Strong"
+)
+```
+
+### 23.4 性能影响
+
+| 级别 | 查询延迟 | 吞吐量 | 数据新鲜度 |
+|---|---|---|---|
+| Strong | 最高 | 最低 | 最新 |
+| Bounded | 中等 | 中等 | 略有延迟 |
+| Session | 低 | 高 | 会话内最新 |
+| Eventually | 最低 | 最高 | 可能有延迟 |
+
+**默认推荐：Bounded Staleness**，在大多数场景下是性能和一致性的最佳平衡。
+
+### 23.5 踩坑点
+
+Milvus 2.6 早期版本有一个 bug：在 Compaction 期间，Strong 一致性请求会超时，因为 `tsafe` 推进被阻塞了。已在 2.6.x 后续版本修复。
+
+来源：GitHub Issue #46222
+
+### 本章测试题
+
+**题目 24**：Bounded Staleness 和 Strong Consistency 各适合什么场景？为什么生产环境默认推荐 Bounded Staleness？
+
+**答案**：Strong Consistency 适合金融、关键业务等必须读到最新数据的场景，但代价是最高延迟和最低吞吐量。Bounded Staleness 适合大多数生产环境，它在数据新鲜度和查询性能之间取得了平衡——数据可能在短时间内不是绝对最新，但会迅速追上，且查询延迟和吞吐量都优于 Strong。Session 适合用户个人操作（同一会话写入立即可见），Eventually 适合日志监控等对实时性要求极低的场景。
+
+---
+
