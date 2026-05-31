@@ -800,3 +800,109 @@ results = client.search(collection_name="docs", data=[[...]], ...)
 
 ---
 
+## 第14章：Collection 创建与 Schema 定义
+
+### 14.1 什么是 Collection
+
+Collection（集合）是 Milvus 中**数据的逻辑容器**，类似于关系型数据库中的"表"。
+
+一个 Collection 包含：
+- Schema（字段定义）
+- Index（索引定义）
+- Partition（分区，可选）
+
+### 14.2 Schema 定义（新版 API）
+
+```python
+from pymilvus import MilvusClient, DataType
+
+client = MilvusClient(uri="http://localhost:19530")
+
+# 1. 创建 Schema
+schema = client.create_schema(
+    auto_id=False,              # True = 自动生成 INT64 主键
+    enable_dynamic_field=True,  # 允许插入未定义的字段
+    description="企业知识库"
+)
+
+# 2. 添加字段
+schema.add_field(
+    field_name="id",
+    datatype=DataType.VARCHAR,
+    is_primary=True,
+    max_length=100
+)
+
+schema.add_field(
+    field_name="vector",
+    datatype=DataType.FLOAT_VECTOR,
+    dim=768  # 必须和 Embedding Model 输出维度一致
+)
+
+schema.add_field(
+    field_name="text",
+    datatype=DataType.VARCHAR,
+    max_length=65535
+)
+
+schema.add_field(
+    field_name="department",
+    datatype=DataType.VARCHAR,
+    max_length=100
+)
+```
+
+### 14.3 关键参数说明
+
+| 参数 | 说明 |
+|---|---|
+| `auto_id` | 是否自动生成主键。True 时 insert 不需要传 id 字段 |
+| `enable_dynamic_field` | 是否允许动态字段。True 时可以插入 Schema 未定义的额外字段 |
+| `is_primary` | 是否主键。每个 Collection 必须有且只有一个主键 |
+| `dim` | 向量维度。创建后**不可修改** |
+| `max_length` | VARCHAR 最大长度。超长会报错 |
+
+### 14.4 创建带索引的 Collection
+
+```python
+# 准备索引参数
+index_params = client.prepare_index_params()
+
+# 向量索引（HNSW 推荐用于生产）
+index_params.add_index(
+    field_name="vector",
+    index_type="HNSW",
+    metric_type="COSINE",
+    params={"M": 16, "efConstruction": 200}
+)
+
+# 标量索引（加速过滤）
+index_params.add_index(
+    field_name="department",
+    index_type="INVERTED"
+)
+
+# 一键创建
+client.create_collection(
+    collection_name="enterprise_kb",
+    schema=schema,
+    index_params=index_params
+)
+```
+
+### 14.5 小白理解
+
+Collection 就像**Excel 工作表**：
+- Schema = **表头**：定义了有哪些列（id、vector、text、department）
+- Index = **目录/索引**：让你不用翻遍整本书就能快速找到内容
+- auto_id = **自动编号**：不用自己填序号
+- dim = **向量的长度**：每个向量固定多少个数字，不能变
+
+### 本章测试题
+
+**题目 15**：Collection 创建后，`dim`（向量维度）为什么不能修改？如果换了 Embedding Model 导致维度变化，应该怎么处理？
+
+**答案**：`dim` 是 Schema 的核心属性，一旦创建即固化到 Collection 的元数据中，所有已存储的向量数据都按此维度存储和索引，修改会破坏数据一致性。如果 Embedding Model 变更导致维度变化，方案一：如果新模型支持 Matryoshka embeddings（如 OpenAI text-embedding-3 系列），可以截断向量到原有维度；方案二：更安全的做法是新建 Collection，用新维度重建 Schema，重新插入所有数据。
+
+---
+
