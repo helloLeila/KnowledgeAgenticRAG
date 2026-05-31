@@ -1800,3 +1800,75 @@ telnet localhost 19530
 
 ---
 
+## 第27章：踩坑点二——Schema 与维度不匹配
+
+### 27.1 症状：DataTypeMismatch
+
+```
+ParamException: The input data type is inconsistent with defined schema
+```
+
+**排查：**
+```python
+# 1. 打印 Schema 检查
+print(client.describe_collection("docs"))
+
+# 2. 检查插入数据的类型
+for field in data[0].keys():
+    print(f"{field}: {type(data[0][field])}")
+```
+
+### 27.2 症状：Dimension mismatch
+
+```
+ParamException: Dimension mismatch
+```
+
+**这是 2026 年最常见的开发者错误！**
+
+**场景：** 你之前用 `text-embedding-ada-002`（1536 维），现在换成 `bge-m3`（1024 维），但 Collection 还是 1536 维。
+
+**修复：**
+```python
+# 方案一：如果新模型支持 Matryoshka 嵌入（如 OpenAI text-embedding-3）
+# 可以截断到原有维度
+embedding = embedding[:768]  # 截断
+
+# 方案二：重建 Collection（蓝绿部署）
+client.drop_collection("docs_old")
+client.create_collection("docs_new", new_schema_with_correct_dim)
+# 重新插入所有数据
+```
+
+### 27.3 症状：Schema version changed（集群恢复后）
+
+etcd Pod 故障恢复后，QueryNode 可能卡在 `current schema version 0`：
+- 导致 Load Collection 卡 20+ 分钟
+- 需要滚动重启 QueryCoord/QueryNode
+
+来源：GitHub Issue #46222
+
+### 27.4 预防建议
+
+1. **CI/CD 中加入维度校验**：
+```python
+actual_dim = len(embedding)
+expected_dim = collection_schema.fields["vector"].params["dim"]
+assert actual_dim == expected_dim, f"维度不匹配: {actual_dim} != {expected_dim}"
+```
+
+2. **VARCHAR 长度检查**：
+```python
+text = text[:max_length]  # 截断到 Schema 定义的 max_length
+```
+
+3. **版本对齐**：升级 Milvus Server 时，同步升级 pymilvus SDK
+
+### 本章测试题
+
+**题目 28**：Embedding Model 从 768 维换到 1024 维后插入数据报 `Dimension mismatch`，有哪些解决方案？
+
+**答案**：方案一：如果新模型支持 Matryoshka embeddings（如 OpenAI text-embedding-3 系列），可以将新向量截断到原有维度（如取前 768 维），无需重建 Collection。方案二：更安全的做法是新建 Collection，用 1024 维重建 Schema，然后重新插入所有历史数据（蓝绿部署）。方案三：如果旧数据不重要，可以直接删除旧 Collection 重建。无论如何，Schema 的 dim 一旦创建不可修改。
+
+---
+
