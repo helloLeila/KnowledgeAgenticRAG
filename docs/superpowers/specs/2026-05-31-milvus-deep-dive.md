@@ -1612,3 +1612,65 @@ Milvus 2.6 早期版本有一个 bug：在 Compaction 期间，Strong 一致性�
 
 ---
 
+## 第24章：RBAC 权限控制
+
+### 24.1 什么是 RBAC
+
+RBAC（Role-Based Access Control，基于角色的访问控制）允许你控制谁能访问哪些 Collection、能做什么操作。
+
+### 24.2 核心概念
+
+| 概念 | 说明 |
+|---|---|
+| **User** | 用户，对应一个用户名和密码 |
+| **Role** | 角色，一组权限的集合 |
+| **Privilege** | 权限，如 Search、Insert、Delete 等 |
+| **Object** | 操作对象，如 Collection、Partition |
+
+### 24.3 创建用户和角色
+
+```python
+# 创建用户
+client.create_user(user_name="analyst", password="SecurePass123!")
+
+# 创建角色
+client.create_role(role_name="read_only")
+
+# 给角色授权（对特定 Collection 的搜索权限）
+client.grant_privilege(
+    role_name="read_only",
+    object_type="Collection",
+    object_name="enterprise_kb",
+    privilege="Search"
+)
+
+# 把角色赋给用户
+client.grant_role(user_name="analyst", role_name="read_only")
+```
+
+### 24.4 内置角色
+
+Milvus 提供几个内置角色：
+
+| 角色 | 权限 |
+|---|---|
+| **admin** | 所有权限 |
+| **db_admin** | 数据库管理权限 |
+| **read_only** | 只读权限（Search、Query） |
+| **read_write** | 读写权限 |
+
+### 24.5 生产建议
+
+1. **不要用 root 用户跑应用**：创建专用只读/读写用户
+2. **按 Collection 隔离**：不同业务用不同 Collection，分别授权
+3. **定期轮换密码**：特别是生产环境
+4. **启用 TLS**：外网访问时必须加密
+
+### 本章测试题
+
+**题目 25**：Milvus RBAC 中的 User、Role、Privilege 三者是什么关系？生产环境为什么不能用 root 用户跑应用？
+
+**答案**：User 是具体用户（账号密码），Role 是一组权限的集合，Privilege 是具体的操作权限（如 Search、Insert）。关系是：一个 User 可以被赋予一个或多个 Role，一个 Role 包含多个 Privilege。生产环境不能用 root 用户跑应用，因为 root 拥有所有权限，一旦应用被攻击或出现漏洞，攻击者可以对所有 Collection 执行任意操作（删数据、改 Schema）。正确的做法是为每个应用创建专用用户，只授予必要的最小权限（如只读用户只给 Search 权限）。
+
+---
+
