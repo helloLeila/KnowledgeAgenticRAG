@@ -1674,3 +1674,68 @@ Milvus 提供几个内置角色：
 
 ---
 
+## 第25章：Attu 可视化工具使用
+
+### 25.1 什么是 Attu
+
+Attu 是 Milvus 的官方图形化管理工具，提供 Web UI 来：
+- 查看 Collection 列表和 Schema
+- 执行向量搜索和查询
+- 监控系统状态
+- 管理用户和权限
+
+### 25.2 安装与启动
+
+**Docker 方式（推荐）：**
+
+```bash
+# 启动 Attu，连接到本地 Milvus
+docker run -p 8000:3000 \
+  -e MILVUS_URL=host.docker.internal:19530 \
+  zilliz/attu:v2.4
+
+# 访问 http://localhost:8000
+```
+
+**注意端口冲突：**
+- Attu 容器内部监听 3000 端口
+- 映射到宿主机的 8000 端口
+- 如果 8000 被占用，改为其他端口如 8080：`-p 8080:3000`
+
+### 25.3 Attu 功能一览
+
+| 功能 | 说明 |
+|---|---|
+| **Collections** | 查看所有 Collection、Schema、索引 |
+| **Vector Search** | 图形化执行向量搜索 |
+| **Query** | 用过滤条件查询数据 |
+| **System View** | 查看各节点状态、资源使用 |
+| **Users** | 管理 RBAC 用户和角色 |
+
+### 25.4 连接方式
+
+| 场景 | MILVUS_URL |
+|---|---|
+| Milvus 在宿主机（Docker 外）| `host.docker.internal:19530` |
+| Milvus 在另一个容器 | 容器名：`milvus-standalone:19530` |
+| Zilliz Cloud | `https://in01-xxx.vectordb.zillizcloud.com:19538` |
+
+### 25.5 我们项目的配置
+
+```bash
+# 如果宿主机 8000 被 Python 进程占用，改用 8080
+docker run -p 8080:3000 \
+  -e MILVUS_URL=host.docker.internal:19530 \
+  zilliz/attu:v2.4
+
+# 访问 http://localhost:8080
+```
+
+### 本章测试题
+
+**题目 26**：如果宿主机 8000 端口已被占用，Attu 的 Docker 启动命令应该如何修改？`MILVUS_URL` 在不同部署场景下应该怎么填？
+
+**答案**：如果 8000 被占用，将端口映射改为 `-p 8080:3000`（或其他可用端口），然后访问 `http://localhost:8080`。`MILVUS_URL` 的填写方式：Milvus 在宿主机（Docker 外）时填 `host.docker.internal:19530`；Milvus 在另一个 Docker 容器时填容器名如 `milvus-standalone:19530`；连接 Zilliz Cloud 时填完整的 HTTPS 地址如 `https://in01-xxx.vectordb.zillizcloud.com:19538`。
+
+---
+
