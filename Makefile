@@ -6,8 +6,8 @@ backend-install:
 # 后端正式配置统一放在 backend/.env；这里顺手清掉常见代理变量，避免国内兼容网关误走代理。
 dev-backend:
 	@unset ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy http_proxy https_proxy; \
-	NO_PROXY="api.minimaxi.com,.minimaxi.com,localhost,127.0.0.1" \
-	.venv/bin/uvicorn app.main:app --reload --app-dir backend
+	NO_PROXY="api.deepseek.com,.deepseek.com,api.minimaxi.com,.minimaxi.com,dashscope.aliyuncs.com,localhost,127.0.0.1" \
+	.venv/bin/uvicorn app.main:app --reload --app-dir backend --host 127.0.0.1 --port 8321
 
 # 强杀占用 8000 端口的后端进程（撞到 Address already in use 时使用）
 kill-backend:
@@ -61,3 +61,35 @@ compose-up:
 # 查看基础设施状态
 compose-ps:
 	docker compose ps
+
+# ---------- Milvus 运维 ----------
+
+# 启动 Milvus 三件套（etcd + minio + milvus）
+milvus-up:
+	docker compose up -d etcd minio milvus
+
+# 停止 Milvus
+milvus-down:
+	docker compose stop etcd minio milvus
+
+# 重启 Milvus
+milvus-restart:
+	docker compose restart milvus
+
+# 查看 Milvus 实时日志
+milvus-logs:
+	docker logs -f ruirui-milvus
+
+# Milvus 全链路健康检查（etcd / minio / milvus / pymilvus）
+check-milvus:
+	python3 scripts/check_milvus.py
+
+# 快速 ping Milvus，只返回版本号
+milvus-ping:
+	python3 scripts/milvus_ping.py
+
+# 把本地知识库索引同步到 Milvus。清掉常见代理变量，避免 DashScope embedding 请求误走 SOCKS 代理。
+sync-milvus:
+	@unset ALL_PROXY HTTP_PROXY HTTPS_PROXY all_proxy http_proxy https_proxy; \
+	NO_PROXY="dashscope.aliyuncs.com,.aliyuncs.com,localhost,127.0.0.1" \
+	PYTHONPATH=backend .venv/bin/python scripts/sync_local_to_milvus.py

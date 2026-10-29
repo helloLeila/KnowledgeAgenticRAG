@@ -77,11 +77,17 @@ class Settings(BaseSettings):
     )
 
     # ===== LLM 提供方配置 =====
-    # 可选值：openai / anthropic
+    # 可选值：deepseek / openai / anthropic
     # - openai：走 OpenAI 协议（OpenAI 官方 / MiniMax 按量计费 / 任何 OpenAI 兼容网关）
     # - anthropic：走 Anthropic 协议（Claude 官方 / MiniMax Token Plan / Coding Plan 等订阅 key）
-    # 留空时按 anthropic_api_key / openai_api_key 是否填写自动判断。
+    # 留空时按 DeepSeek / Anthropic / OpenAI 的 Key 顺序自动判断。
     llm_provider: str = ""
+
+    # DeepSeek 聊天独立配置；OPENAI_* 可继续用于现有 DashScope Embedding。
+    deepseek_api_key: str = ""
+    deepseek_base_url: str = "https://api.deepseek.com"
+    deepseek_model: str = "deepseek-flash"
+    deepseek_utility_model: str = "deepseek-flash"
 
     # OpenAI / OpenAI 兼容配置（pay-as-you-go 类 key 走这里）
     openai_api_key: str = ""
@@ -227,14 +233,15 @@ class Settings(BaseSettings):
         """选择当前生效的聊天模型提供方。
 
         优先级：
-        1. 如果 LLM_PROVIDER 显式指定为 openai / anthropic，则尊重显式配置；
-        2. 否则按是否填写了对应 key 自动判断（Anthropic 优先于 OpenAI，因为
-           大多数同时配置两套 key 的场景是 Anthropic 走主链路）；
+        1. 如果 LLM_PROVIDER 显式指定为 deepseek / openai / anthropic，则尊重显式配置；
+        2. 否则按 DeepSeek、Anthropic、OpenAI 的顺序检查已填写的 Key；
         3. 都没配置则返回 ''，上层据此走 fallback。
         """
         explicit = self.llm_provider.strip().lower()
-        if explicit in {"openai", "anthropic"}:
+        if explicit in {"deepseek", "openai", "anthropic"}:
             return explicit
+        if self.deepseek_api_key.strip():
+            return "deepseek"
         if self.anthropic_enabled:
             return "anthropic"
         if self.openai_enabled:
@@ -244,6 +251,8 @@ class Settings(BaseSettings):
     @property
     def llm_enabled(self) -> bool:
         """是否至少有一种聊天模型可用。"""
+        if self.active_llm_provider == "deepseek":
+            return bool(self.deepseek_api_key.strip())
         return self.active_llm_provider != ""
 
     @property

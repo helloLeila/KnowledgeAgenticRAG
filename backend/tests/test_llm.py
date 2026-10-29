@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
+
 import app.core.llm as llm_module
+from app.core.config import Settings
 
 
 def _openai_settings(**overrides) -> SimpleNamespace:
@@ -154,3 +157,79 @@ def test_get_embeddings_model_returns_none_when_embedding_model_is_blank(monkeyp
     model = llm_module.get_embeddings_model()
 
     assert model is None
+
+
+def _deepseek_settings(**overrides) -> SimpleNamespace:
+    return _openai_settings(
+        active_llm_provider="deepseek",
+        deepseek_api_key="deepseek-test-key",
+        deepseek_base_url="https://api.deepseek.com",
+        deepseek_model="deepseek-flash",
+        **overrides,
+    )
+
+
+@pytest.mark.parametrize("utility", [False, True])
+def test_deepseek_uses_own_credentials_and_disables_thinking(monkeypatch, utility) -> None:
+    captured = {}
+    monkeypatch.setattr(llm_module, "ChatOpenAI", lambda **kw: captured.update(kw) or captured)
+    monkeypatch.setattr(
+        llm_module, "get_settings",
+        lambda: _deepseek_settings(deepseek_utility_model="deepseek-utility-test"),
+    )
+    if utility:
+        llm_module.get_utility_chat_model(tags=["test"])
+    else:
+        llm_module.get_chat_model(streaming=True, tags=["test"], enable_thinking=True)
+    assert captured["api_key"] == "deepseek-test-key"
+    assert captured["base_url"] == "https://api.deepseek.com"
+    assert captured["model"] == ("deepseek-utility-test" if utility else "deepseek-flash")
+    assert captured["streaming"] is (not utility)
+    assert captured["tags"] == ["test"]
+    assert captured["extra_body"] == {"thinking": {"type": "disabled"}}
+
+
+def test_deepseek_utility_falls_back_to_main_model(monkeypatch) -> None:
+    captured = {}
+    monkeypatch.setattr(llm_module, "ChatOpenAI", lambda **kw: captured.update(kw) or captured)
+    monkeypatch.setattr(llm_module, "get_settings", lambda: _deepseek_settings(deepseek_utility_model=""))
+    llm_module.get_utility_chat_model()
+    assert captured["model"] == "deepseek-flash"
+
+
+@pytest.mark.parametrize("utility", [False, True])
+def test_missing_deepseek_key_does_not_use_old_provider(monkeypatch, utility) -> None:
+    settings = _deepseek_settings(deepseek_utility_model="")
+    settings.deepseek_api_key = ""
+    monkeypatch.setattr(llm_module, "get_settings", lambda: settings)
+
+    def unexpected_client(**kwargs):
+        pytest.fail("空 DeepSeek Key 不应初始化任何外部客户端")
+
+    monkeypatch.setattr(llm_module, "ChatOpenAI", unexpected_client)
+    monkeypatch.setattr(llm_module, "ChatAnthropic", unexpected_client)
+    factory = llm_module.get_utility_chat_model if utility else llm_module.get_chat_model
+    assert factory() is None
+
+
+def test_deepseek_selection_preserves_embedding_credentials(monkeypatch) -> None:
+    settings = _deepseek_settings(deepseek_utility_model="")
+    settings.has_embedding_model = True
+    settings.openai_embedding_model = "embedding-test"
+    captured = {}
+    monkeypatch.setattr(llm_module, "get_settings", lambda: settings)
+    monkeypatch.setattr(llm_module, "OpenAIEmbeddings", lambda **kw: captured.update(kw) or captured)
+    llm_module.get_embeddings_model()
+    assert captured["api_key"] == "sk-demo"
+    assert captured["base_url"] == "https://api.example.com/v1"
+    assert captured["model"] == "embedding-test"
+
+
+@pytest.mark.parametrize("key", ["", "deepseek-test-key"])
+def test_settings_select_deepseek_over_legacy_provider(key) -> None:
+    settings = Settings(
+        _env_file=None, llm_provider="deepseek", deepseek_api_key=key,
+        anthropic_api_key="legacy-test-key", openai_api_key="embedding-test-key",
+    )
+    assert settings.active_llm_provider == "deepseek"
+    assert settings.llm_enabled is bool(key)

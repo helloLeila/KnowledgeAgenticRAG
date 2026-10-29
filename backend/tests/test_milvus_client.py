@@ -232,6 +232,24 @@ class TestRetrievalProfile:
         assert vectorstore._resolve_top_k("faq_low_cost", 15) == 15
 
 
+class TestMilvusKwargs:
+    """测试 Milvus 初始化参数兼容当前 langchain-milvus / Milvus 2.6。"""
+
+    def test_milvus_kwargs_do_not_set_num_partitions_without_partition_key(
+        self, vectorstore: KnowledgeVectorStore
+    ) -> None:
+        """未显式启用 partition key schema 时不传 num_partitions。"""
+        kwargs = vectorstore._build_milvus_kwargs()
+        assert "num_partitions" not in kwargs
+        assert "partition_key_field" not in kwargs
+        assert kwargs["collection_name"] == vectorstore._settings.milvus_collection_name
+
+    def test_milvus_kwargs_register_stable_connection_alias(self, vectorstore: KnowledgeVectorStore) -> None:
+        """connection_args 使用稳定 alias 兼容 pymilvus ORM Collection。"""
+        kwargs = vectorstore._build_milvus_kwargs()
+        assert kwargs["connection_args"]["alias"] == vectorstore._milvus_connection_alias()
+
+
 class TestRrfMerge:
     """测试 RRF 融合逻辑。"""
 

@@ -31,6 +31,17 @@
       "envFile": "${workspaceFolder}/.vscode/.env",
       "purpose": ["debug-test"],
       "console": "integratedTerminal"
+    },
+    {
+      "name": "Sync Local to Milvus",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/sync_local_to_milvus.py",
+      "cwd": "${workspaceFolder}",
+      "env": {
+        "PYTHONPATH": "${workspaceFolder}/backend"
+      },
+      "console": "integratedTerminal"
     }
   ]
 }

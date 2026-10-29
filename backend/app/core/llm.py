@@ -1,7 +1,7 @@
 """LLM 与 Embedding 工厂。
 
 支持两类聊天协议：
-1. OpenAI 协议（OpenAI 官方 / OpenAI 兼容网关 / MiniMax 按量计费）→ ChatOpenAI
+1. OpenAI 协议（DeepSeek / OpenAI 官方 / OpenAI 兼容网关）→ ChatOpenAI
 2. Anthropic 协议（Claude 官方 / MiniMax Token Plan / Coding Plan）→ ChatAnthropic
 
 具体由 settings.active_llm_provider 决定，调用方一律走 get_chat_model()，
@@ -50,6 +50,30 @@ def _build_anthropic_client_kwargs() -> dict[str, Any]:
     return client_kwargs
 
 
+def _get_deepseek_chat_model(
+    *, temperature: float, streaming: bool, tags: list[str], utility: bool = False,
+) -> BaseChatModel | None:
+    """独立聊天凭据，避免复用 DashScope Embedding 的地址和 Key。
+
+    现有链路消费最终文本或结构化 JSON，统一显式关闭 DeepSeek 思考模式。
+    """
+    settings = get_settings()
+    if not settings.deepseek_api_key.strip():
+        return None
+    model = settings.deepseek_model
+    if utility:
+        model = settings.deepseek_utility_model.strip() or model
+    return ChatOpenAI(
+        api_key=settings.deepseek_api_key,
+        base_url=settings.deepseek_base_url.strip() or "https://api.deepseek.com",
+        model=model,
+        temperature=temperature,
+        streaming=streaming,
+        tags=tags,
+        extra_body={"thinking": {"type": "disabled"}},
+    )
+
+
 def get_chat_model(
     *,
     temperature: float = 0.1,
@@ -77,6 +101,10 @@ def get_chat_model(
     tag_list = list(tags or [])
 
     try:
+        if provider == "deepseek":
+            return _get_deepseek_chat_model(
+                temperature=temperature, streaming=streaming, tags=tag_list,
+            )
         if provider == "anthropic":
             anthropic_kwargs: dict[str, Any] = {
                 **_build_anthropic_client_kwargs(),
@@ -145,6 +173,10 @@ def get_utility_chat_model(
     tag_list = list(tags or [])
 
     try:
+        if provider == "deepseek":
+            return _get_deepseek_chat_model(
+                temperature=temperature, streaming=False, tags=tag_list, utility=True,
+            )
         if provider == "anthropic":
             # Anthropic 协议侧若没单独配 utility 模型则回退到主模型;
             # 至少不会因为切 tier 反而把已有部署搞崩。
@@ -173,15 +205,34 @@ def get_utility_chat_model(
         return None
 
 
+_DASHSCOPE_BASE = "dashscope.aliyuncs.com"
+
+
 def get_embeddings_model() -> OpenAIEmbeddings | None:
     """按配置创建 Embedding 模型。
 
-    Embedding 目前只支持 OpenAI 协议——MiniMax Token Plan 不提供向量化接口。
-    如果当前供应商只有聊天模型，就把 OPENAI_EMBEDDING_MODEL 留空，
-    系统会自动回退到本地词法检索。
+    - 当 OPENAI_BASE_URL 指向阿里云 DashScope 时，使用 DashScopeEmbeddings（原生 SDK）。
+    - 其他 OpenAI 兼容接口走标准 OpenAIEmbeddings。
+    - OPENAI_EMBEDDING_MODEL 留空时返回 None，系统自动回退到本地词法检索。
     """
     settings = get_settings()
-    if not settings.openai_enabled or not settings.has_embedding_model:
+    if not settings.has_embedding_model:
+        return None
+
+    is_dashscope = _DASHSCOPE_BASE in settings.openai_base_url
+
+    if is_dashscope:
+        try:
+            from langchain_community.embeddings import DashScopeEmbeddings
+            return DashScopeEmbeddings(
+                model=settings.openai_embedding_model,
+                dashscope_api_key=settings.openai_api_key,
+            )
+        except Exception as exc:
+            logger.error("DashScopeEmbeddings 初始化失败：%s", exc, exc_info=True)
+            return None
+
+    if not settings.openai_enabled:
         return None
     try:
         return OpenAIEmbeddings(

@@ -20,6 +20,7 @@ dense 主路径、sparse 补充路径、本地词法兜底路径三套链路必�
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from functools import lru_cache
@@ -28,12 +29,15 @@ from typing import Any
 
 from langchain_core.documents import Document
 from langchain_milvus import Milvus
+from pymilvus import connections
 
 from app.core.config import get_settings
 from app.core.llm import get_embeddings_model
 from app.models.knowledge import DocumentStatus, VisibilityScope
 from app.models.knowledge_retrieval import AccessPolicy
 from app.services.rerank_service import RerankService
+
+logger = logging.getLogger(__name__)
 
 TOKEN_PATTERN = re.compile(r"[一-鿿A-Za-z0-9]+")
 
@@ -307,33 +311,67 @@ class KnowledgeVectorStore:
             return
 
         try:
+            self._ensure_milvus_orm_connection()
             self._milvus = Milvus(
                 embedding_function=embeddings,
-                collection_name=self._settings.milvus_collection_name,
-                connection_args={
-                    "host": self._settings.milvus_host,
-                    "port": self._settings.milvus_port,
-                    "secure": self._settings.milvus_secure,
-                },
-                index_params={
-                    "metric_type": "COSINE",
-                    "index_type": "HNSW",
-                    "params": {"M": 16, "efConstruction": 200},
-                },
-                search_params={
-                    "metric_type": "COSINE",
-                    "params": {"ef": 64},
-                },
-                drop_old=False,
-                auto_id=True,
-                text_field="content",
-                metadata_field="metadata",
-                partition_key_field="department",
-                num_partitions=4,
+                **self._build_milvus_kwargs(),
             )
             self._milvus.add_documents(documents)
-        except Exception:
+        except Exception as exc:
+            logger.exception("Milvus 索引写入失败：%s", exc)
             self._milvus = None
+
+    def _milvus_connection_alias(self) -> str:
+        """返回当前进程内稳定的 pymilvus ORM 连接别名。"""
+        return f"ruirui-{self._settings.milvus_collection_name}"
+
+    def _ensure_milvus_orm_connection(self) -> None:
+        """注册 pymilvus ORM 连接，兼容 langchain-milvus 内部 Collection 读取。
+
+        langchain-milvus 0.3.x 在创建 collection 时使用 MilvusClient，但读取 schema、
+        建索引和 load 时会回到旧 ORM Collection API。显式注册同名 alias 可以避免
+        Collection(..., using=alias) 报 "should create connection first"。
+        """
+        alias = self._milvus_connection_alias()
+        if connections.has_connection(alias):
+            return
+        connections.connect(
+            alias=alias,
+            host=self._settings.milvus_host,
+            port=str(self._settings.milvus_port),
+            secure=self._settings.milvus_secure,
+        )
+
+    def _build_milvus_kwargs(self) -> dict[str, Any]:
+        """生成 langchain-milvus 初始化参数。
+
+        当前版本的 langchain-milvus 会在 collection schema 中启用 partition key
+        之前把 num_partitions 透传给 Milvus 2.6，导致服务端拒绝创建 collection。
+        因此这里暂不传 partition_key_field/num_partitions，部门隔离继续由 ACL metadata
+        过滤保证；等显式 schema 覆盖完善后再恢复物理分区。
+        """
+        return {
+            "collection_name": self._settings.milvus_collection_name,
+            "connection_args": {
+                "alias": self._milvus_connection_alias(),
+                "host": self._settings.milvus_host,
+                "port": self._settings.milvus_port,
+                "secure": self._settings.milvus_secure,
+            },
+            "index_params": {
+                "metric_type": "COSINE",
+                "index_type": "HNSW",
+                "params": {"M": 16, "efConstruction": 200},
+            },
+            "search_params": {
+                "metric_type": "COSINE",
+                "params": {"ef": 64},
+            },
+            "drop_old": False,
+            "auto_id": True,
+            "text_field": "content",
+            "metadata_field": "metadata",
+        }
 
     def _lexical_search(
         self,

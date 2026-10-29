@@ -17,7 +17,7 @@
 
 - 前端：Vue 3 + Vite + Tailwind CSS
 - 后端：FastAPI + SSE 流式输出
-- 模型层：Minimax 2.7/ OpenAI 兼容模型
+- 模型层：DeepSeek 官方接口；独立保留 DashScope Embedding 配置
 - AI 编排：
   - LangChain 负责检索、提示词、输出解析、工具调用
   - LangGraph 负责状态、路由、条件边、重试、Checkpoint（主要）
@@ -113,18 +113,23 @@ cp frontend/.env.example frontend/.env
 - `backend/.env` 只给后端用
 - `frontend/.env` 只给前端用
 
-`OPENAI_API_KEY` 可以暂时留空。留空时系统会自动使用本地回退逻辑，方便先把整套流程跑起来。
-
-如果你现在只有 MiniMax，没有 OpenAI 官方 Key，也可以直接使用 OpenAI 兼容接法：
+聊天使用独立的 DeepSeek 配置。把真实 Key 填入 `backend/.env`：
 
 ```env
-OPENAI_API_KEY=你的 MiniMax Key
-OPENAI_BASE_URL=https://api.minimaxi.com/v1
-OPENAI_MODEL=MiniMax-M2.7
-OPENAI_EMBEDDING_MODEL=
+LLM_PROVIDER=deepseek
+DEEPSEEK_API_KEY=
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-flash
+DEEPSEEK_UTILITY_MODEL=deepseek-flash
 ```
 
-这里把 `OPENAI_EMBEDDING_MODEL` 留空，是为了避免在没有可用 Embedding 接口时强行初始化向量模型。这样知识库会自动退回到本地词法检索，聊天链路仍然可以跑通。
+主模型和意图分类、抽取、评分等辅助链路均走 DeepSeek，并显式关闭思考模式。
+`DEEPSEEK_API_KEY` 留空时使用本地回退，不会继续调用旧的 MiniMax 配置。
+模型名和地址依据 [DeepSeek 官方接入文档](https://api-docs.deepseek.com/zh-cn/)（2026-10-18 核对）。
+
+Embedding 继续使用 `OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_EMBEDDING_MODEL`，
+本地已有的阿里云 `text-embedding-v3` 配置应予保留。聊天切换不需要重建向量。
+若没有可用的 Embedding 服务，将 `OPENAI_EMBEDDING_MODEL` 留空，检索会回退到本地词法路径。
 
 ### 2. 启动基础设施
 

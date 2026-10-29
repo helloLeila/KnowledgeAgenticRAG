@@ -3,7 +3,7 @@
     "session-test-002": {
       "session_id": "session-test-002",
       "title": "帮我查看我的年假",
-      "updated_at": "2026-05-16T16:05:05.154613",
+      "updated_at": "2026-10-17T17:42:36.934177",
       "turns": [
         {
           "role": "user",
@@ -1222,13 +1222,41 @@
           "content": "李伟，剩余年假 7 天。",
           "created_at": "2026-05-16 16:05:05",
           "sources": []
+        },
+        {
+          "role": "user",
+          "content": "帮我查看我的剩余年假",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "李伟，剩余年假 7 天。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "帮我查看我的剩余年假",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "李伟，剩余年假 7 天。",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [],
+          "artifacts": []
         }
       ]
     },
     "session-test-001": {
       "session_id": "session-test-001",
       "title": "请查询我这个月的薪酬总包",
-      "updated_at": "2026-05-16T16:05:05.132686",
+      "updated_at": "2026-10-17T17:42:36.908647",
       "turns": [
         {
           "role": "user",
@@ -1637,6 +1665,34 @@
           "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
           "created_at": "2026-05-16 16:05:05",
           "sources": []
+        },
+        {
+          "role": "user",
+          "content": "请查询我这个月的薪酬总包",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "请查询我这个月的薪酬总包",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [],
+          "artifacts": []
         }
       ]
     },
@@ -1656,7 +1712,7 @@
     "session-test-hello": {
       "session_id": "session-test-hello",
       "title": "你好",
-      "updated_at": "2026-05-16T16:05:05.172168",
+      "updated_at": "2026-10-17T17:42:36.955772",
       "turns": [
         {
           "role": "user",
@@ -1759,13 +1815,41 @@
           "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
           "created_at": "2026-05-16 16:05:05",
           "sources": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [],
+          "artifacts": []
         }
       ]
     },
     "debug-hello-3": {
       "session_id": "debug-hello-3",
       "title": "你好",
-      "updated_at": "2026-05-31T01:10:58.868727",
+      "updated_at": "2026-07-03T13:01:51.388578",
       "turns": [
         {
           "role": "user",
@@ -2601,6 +2685,233 @@
           "created_at": "2026-05-31 01:10:58",
           "sources": [],
           "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好 你试试",
+          "created_at": "2026-07-03 12:52:40",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "\n\n你好！很高兴见到你～有什么我可以帮你的吗？不管是办公事务、查询信息还是其他问题，随时告诉我就好。",
+          "created_at": "2026-07-03 12:52:42",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好 你是谁",
+          "created_at": "2026-07-03 12:52:44",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我是企业智能办公助手，可以帮你快速查询公司制度、薪酬、个人信息和剩余年假，也可以处理商旅下单，并协助生成几百字的作文、经验、总结或润色内容。",
+          "created_at": "2026-07-03 12:52:44",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你能做什么",
+          "created_at": "2026-07-03 12:52:47",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我是企业智能办公助手，可以帮你快速查询公司制度、薪酬、个人信息和剩余年假，也可以处理商旅下单，并协助生成几百字的作文、经验、总结或润色内容。",
+          "created_at": "2026-07-03 12:52:47",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-07-03 12:53:32",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年07月03日，星期五。",
+          "created_at": "2026-07-03 12:53:32",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年07月03日",
+                "weekday_label": "星期五",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天天气怎么样",
+          "created_at": "2026-07-03 12:53:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你想查哪个城市的天气？请直接告诉我具体城市，例如\"深圳天气\"。",
+          "created_at": "2026-07-03 12:53:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "深圳天气怎么样",
+          "created_at": "2026-07-03 12:53:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年07月03日，星期五）天气：大雨，最低气温 25°C，最高气温 30°C，东南风，空气质量优。来源：腾讯网。",
+          "created_at": "2026-07-03 12:53:41",
+          "sources": [
+            {
+              "doc_id": "https://news.qq.com/rain/a/20260703A01NI300",
+              "source_file": "腾讯网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "一、天气概况近三天,深圳天气以持续降雨为主,气温平稳,最高气温在29°C至30°C之间,最低气温维持在25°C至26°C。受偏南气流影响,东南风及南风风力较为明显,户外体感偏凉。空气质量方面,近三天空气质量均为优,空气流通性良好,适宜呼吸。二、每日天气7月3日\n大雨气温25~30°C,东南风4-5级。空气质量为优。今日紫外线辐射极强,户外活动时请务必涂抹防晒霜并尽量遮挡皮肤。7月4日\n中雨转大雨气温25~29°C,风力由3-4级减至微风。空气质量为优。雨势持续,出行请随身携带雨具。7月5日\n中雨转大雨气温26~29°C,南风3-4级转微风。空气质量为优。降雨天气持续,请注意防御强降水对出行可能造成的不便。三、生活指南鹏城近期降水频繁,气温虽维持在夏季水平,但受雨水及风力影响,体感较为潮湿。建议市民着装以短裙、短裤、T恤等清爽透气的夏季衣物为主,由于室内空调环境冷暖差异较大,可随身备一件轻薄短外套。受降雨影响,近三天地面湿滑,不建议进行户外运动,推荐市民选择室内场馆进行锻炼。虽然此时过敏原指数处于较低水平,但由于正午时分紫外线强度极大,外出时请务必做好物理防晒措施。交通出行方面,因连日阴雨,道路可能出现积水,驾驶员请减速慢行,行人和骑行者应避开深水区,确保出行安全。此外,由于降雨频繁,近三日内不宜洗车。空气质量表现优异,虽然感冒发生几率较低,但仍建议市民避免长时间处于空调直吹环境下,以免体温调节功能紊乱。对于体质较弱的人群,在进入温度骤降的室内场所时,可适当调整空调风向,避免冷空气直接冲击身体。以上天气数据来源于中国天气网,天气情况存在实时变化的可能,敬请谅解。祝您生活顺心。"
+            },
+            {
+              "doc_id": "https://bocha.cn/share/0731c38a-1df4-4743-8e94-f98ae8fa5084",
+              "source_file": "博查",
+              "page_num": 2,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年07月03日深圳天气预报:\n07/03 (周五):\n天气:大雨,温度:30/25°C,风向风力:东南风4-5级\n07/04 (周六):\n天气:中雨转大雨,温度:29/25°C,风向风力:南风3-4级\n07/05 (周日):\n天气:中雨转大雨,温度:29/26°C,风向风力:南风3-4级\n07/06 (周一):\n天气:中雨转雷阵雨,温度:30/26°C,风向风力:南风3-4级\n07/07 (周二):\n天气:中雨转雷阵雨,温度:29/26°C,风向风力:南风3-4级\n07/08 (周三):\n天气:雷阵雨转多云,温度:30/26°C,风向风力:无持续风向<3级\n07/09 (周四):\n天气:多云转阴,温度:31/26°C,风向风力:无持续风向<3级"
+            },
+            {
+              "doc_id": "https://c.m.163.com/news/a/L0T9M35V05149PH8.html",
+              "source_file": "网易新闻客户端",
+              "page_num": 3,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "大家早上好呀~小晚带来每日新闻速递啦!点击图片,读深圳晚报今日天气\n深圳今日白天多云转(雷)阵雨,局地可达暴雨;气温27-31°C;东风4级,沿海、高地和海区阵风8-9级;相对湿度60%-90%。最近深圳还有哪些新闻?和小晚一起来看!\n●\n7月2日,市委常委会召开会议,认真学习贯彻习近平总书记在庆祝中国共产党成立105周年大会上的重要讲话、在中央政治局会议上的重要讲话和对常态化做好东西部协作工作作出的重要指示精神,研究我市贯彻落实意见。市委书记靳磊主持会议并讲话。●7月1日,市委书记靳磊到深圳大学、南方科技大学、深圳职业技术大学调研,强调要深入学习贯彻习近平总书记在庆祝中国共产党成立105周年大会上的重要讲话精神和习近平总书记关于教育的重要论述,不断开拓创新、接续奋斗,一体推进教育科技人才发展,提升教育对深圳高质量发展的支撑力贡献力。●\n7月2日,由中央广播电视总台携手深圳市委宣传部共创的精品短剧集《奇迹》登陆CCTV-1播出。●\n7月1日,有市民报料称,自己在深圳大鹏南澳海域偶遇了一只身上带有斑点的小海豹。这位特别的“游客”正是有着“海上大熊猫”之称的西太平洋斑海豹。●\n7月1日晚,\n庆祝中国共产党成立105周年音乐会《人民至上》\n在中央广播电视总台央视综合频道等平台播出。在交响合唱《情满山河》段落中,深圳湾公园一幅充满烟火气的市民生活画面出现在人民大会堂舞台大屏上,持续约1分钟。\n央视综合频道播出画面●\n7月27日至28日,亚太经合组织(APEC)林业部长级会议将在深圳举行。这是APEC“中国年”聚焦宣介生态文明建设的高级别活动,主题为“共建绿色亚太,共享生态福祉”。●\n2026深圳国际渔业博览会7月2日在深圳会展中心(福田)开幕,会期3天。展会首次联动深圳食博会、茶博会,实现三展同启,打通渔业、食品茶业三大产业边界,实现资源共享、客流互通与场景深度融合,构建起跨业态协"
+            },
+            {
+              "doc_id": "https://barb.sznews.com/MB/content/202607/03/content_3460598.html",
+              "source_file": "深圳新闻网",
+              "page_num": 4,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "深圳未来天气。(图源@深圳天气)\n本报讯(光明新闻记者\n范晓霞)7月2日,深圳市气象台发布全市台风白色预警信号,南海热带低压已进入我市800公里防御圈。受热带低压环流与季风共同影响,7月3日至8日深圳将迎来新一轮降水集中期,暴雨和强对流天气多发,局地存在大暴雨风险,市民需提前做好防风防雨及次生灾害防范工作。\n气象监测显示,昨日上午8时,赤道西太平洋热带扰动已发展为今年第9号台风“巴威”,未来将以西偏北方向移动并逐步增强,预计五天内不会对深圳造成直接影响。而真正需要重点关注的是南海热带低压,昨日9时该低压已进入深圳800公里防御圈,市气象台随即发布台风白色预警;至14时,其中心位于深圳西南方约582公里的南海海面上,强度仍在持续发展。\n根据路径预判,该热带低压将于7月3日登陆海南岛,随后移入北部湾,4日在广西至越南北部沿海完成二次登陆,预计将给深圳带来长时间、大范围的强降雨。具体来看,7月3日深圳多云转雷阵雨,局部可达暴雨,气温27至31°C,沿海、高地及海区阵风可达8至9级;4日至8日全市暴雨和强对流天气多发,局部或现大暴雨,降雨时段阵风可达8级以上。\n深圳市气象台同步发布多项安全提示,持续强降雨极易引发城市积涝,雨天行车能见度下降,驾车需拉大跟车距离并规范开启车灯,途经下沉式立交桥、桥洞及低洼路段时留意积水警示标识,切勿将车辆停放在易涝区域,如遇短时强降雨应尽快前往安全场所躲避。气象部门提醒,台风路径及降雨预报存在一定变数,请市民持续关注深圳天气官方渠道,实时获取最新预警信息,合理安排出行与生活计划。"
+            },
+            {
+              "doc_id": "https://www.toutiao.com/article/7658139766160114228/",
+              "source_file": "今日头条",
+              "page_num": 5,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "据“中央气象台”消息今年第9号台风“巴威”已于7月2日上午在西北太平洋洋面上生成据@广东天气7月3日至5日广东将有一次大雨到暴雨局部(特)大暴雨降水过程为确保旅客列车运行安全7月3日至4日广湛高铁、深湛铁路广茂铁路部分列车停运预计受台风环流叠加季风影响7月3日-8日深圳市将进入新一轮降水集中期7月3日:深圳多云转雷阵雨,局部可达暴雨,气温27-31°C,沿海、高地和海区最大阵风8-9级。7月4日-8日:暴雨和强对流多发,局地有大暴雨风险,雨时有8级或以上最大阵风。来源\n深圳新闻网"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-07-03",
+                "weekday_label": "星期五",
+                "summary": "大雨",
+                "current_temp_c": null,
+                "temp_low_c": 25,
+                "temp_high_c": 30,
+                "feels_like_c": null,
+                "wind_text": "东南风",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "腾讯网",
+                "source_url": "https://news.qq.com/rain/a/20260703A01NI300",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "生成一篇关于理想与信念的文章",
+          "created_at": "2026-07-03 12:56:12",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "\n\n理想与信念\n\n人活于世，总要有些东西支撑着我们在漫漫长路上走下去。那是对星辰的仰望，是对内心深处某种声音的回应——这就是理想与信念。\n\n理想是什么？理想是黑夜中远处的一点微光，是平凡日子里不甘平庸的悸动。它可能宏大如济世救民，也可能微小如守护一个温暖的家。真正的理想，从不因渺小而失色，也从不因遥远而褪色。它是人心底最深处的渴望，是对“明天可以更好”的笃定相信。\n\n信念又是什么？信念是即便前路黯淡、孤立无援时，依然选择站立的姿态。信念是一种判断，更是一种承诺——对自己说，这就是对的方向，哪怕全世界都不理解，也要走下去。\n\n理想与信念如同鸟之双翼、车之两轮。理想给我们方向，信念给我们力量。没有理想的信念容易迷失方向，在黑暗中空耗勇气；没有信念的理想则如同断了线的风筝，看起来飞得高远，实则随风飘摇，终究落向不可知的角落。\n\n古往今来，凡成大事者，无不兼而有之。司马迁身遭腐刑，以“究天人之际，通古今之变”为理想，以“虽九死其犹未悔”的信念忍辱负重，终成史家绝唱。苏轼一生命运多舛，却始终保持“竹杖芒鞋轻胜马，谁怕？一蓑烟雨任平生”的豁达与坚守。屈原“路漫漫其修远兮，吾将上下而求索”，明知不可为而为之，这是一种悲壮，更是一种信念的永恒光芒。\n\n我们生活在一个喧嚣的时代，信息的洪流裹挟着焦虑与浮躁，理想常常被现实的重量压得喘不过气来。这时候，信念就显得尤为珍贵。信念不是空洞的口号，而是在一次次选择面前，默默坚守的那份初心。它是在低谷时不放弃的倔强，是在诱惑面前不动摇的定力，是在疲惫时依然愿意再坚持一步的韧性。\n\n当然，理想也需要落地，信念也需要经受检验。真正的理想主义者，不是脱离实际的空想家，而是在看清生活的真相之后，依然热爱生活、拥抱理想的人。真正的信念，也不是盲目固执，而是在不断学习、反思、修正中愈发坚定的智慧。\n\n人生如白驹过隙，匆匆几十年。与其浑浑噩噩度过，不如让理想照亮前路，让信念守护灵魂。愿我们都能在心中点燃一盏理想的灯，以信念为燃料，在岁月深处，书写属于自己的光与热。\n\n这便是理想与信念的意义——它让我们在有限的生命里，活出无限的可能。",
+          "created_at": "2026-07-03 12:56:31",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你还能做什么",
+          "created_at": "2026-07-03 12:57:57",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好呀！除了回答你的问题，我还可以帮你处理很多日常办公的事情。\n\n比如说，我可以帮你整理和解读各种业务数据，把复杂的信息用通俗的话讲给你听。像是订单情况、行程安排、项目进展这些，我都能帮你梳理清楚。如果你有什么需要提交或者确认的信息，告诉我也行，我会帮你把事情理顺。\n\n有什么需要帮忙的，随时说一声就好！",
+          "created_at": "2026-07-03 12:58:02",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "公司有什么制度",
+          "created_at": "2026-07-03 13:01:38",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "您好！关于公司制度的问题，我找到了一些通用的制度知识，但需要说明的是，**不同公司的具体制度会有所差异**，以下内容供您参考：\n\n## 常见公司制度类型\n\n- **工时制度**：包括标准工时制、综合工时制和不定时工时制三种\n- **考勤与旷工处理**：对连续旷工的处理规定\n- **奖惩制度**：包括奖励机制和违纪处罚（如开除、除名、违纪辞退等）\n- **工作进度安排**：公司可根据产品需求调整工作安排（一般在入职时约定）\n\n## 制度制定原则\n\n公司规章制度的制定需满足**合法合理**的要求，符合《劳动合同法》第四条的规定。依法制定的规章制度可以保障企业合法有序运作，也能更好地维护劳资双方权益。\n\n---\n\n💡 **温馨提示**：以上是通用法律知识。如果您想了解**具体公司**的制度内容，建议查看您公司的《员工手册》、内部公告栏或直接咨询人事部门，不同企业的具体规定会有所不同哦。\n\n（以上内容参考自法邦网公开资料）",
+          "created_at": "2026-07-03 13:01:51",
+          "sources": [
+            {
+              "doc_id": "https://www.fabao365.com/zt/279605/",
+              "source_file": "法邦网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "热门公司制度公示知识\n企业在实际操作中,对于规章制度内容的制定要注意如下几个方面:一、合法合理就是要符合《劳动合同法》第四条的规定,这是企业规...\n一、员工旷工如何处理首先公司规章制度中对于连续旷工是如何处理,必须明确;其次,作为劳动者,严重违反公司规章制度的,用人单...\n一、企业如何制定职工休息制我国劳动法规定的工时制度有三种,即标准工时制、综合工时制和不定时工时制。根据《劳动法》和《国务...\n一、用人单位内部规章制度有效吗我国劳动法规定了用人单位有权制定企业内部规章制度,劳动者有义务遵守劳动纪律。这表明法律允许...\n很多情况下,公司为自由调整产品战略和工作进度,公司会在员工入职时就约定公司可以根据产品需求调整工作进度和工作安排。这样就..."
+            },
+            {
+              "doc_id": "https://www.fabao365.com/zt/783646/",
+              "source_file": "法邦网",
+              "page_num": 2,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "热门销售员赏罚制度的重要性知识\n企业规章制度的作用包括以下几个方面:(1)依法制定的规章制度可以保障企业合法有序地运作,将纠纷降低到最低限度;(2)好的企...\n一、如何完善企业规章制度?我国的相关法律法规并没有对规章制度的建立程序和备案、公示问题作出明确的规定。但依照劳动法律法规...\n一、企业如何制定职工休息制我国劳动法规定的工时制度有三种,即标准工时制、综合工时制和不定时工时制。根据《劳动法》和《国务...\n很多情况下,公司为自由调整产品战略和工作进度,公司会在员工入职时就约定公司可以根据产品需求调整工作进度和工作安排。这样就...\n对于违反公司管理制度的员工,公司有权利进行处罚,那么关于公司开除、除名以及违纪辞退等行为有何种区别?小编为您详细介绍。..."
+            }
+          ],
+          "artifacts": []
         }
       ]
     },
@@ -2657,7 +2968,7 @@
     "session-test-weather": {
       "session_id": "session-test-weather",
       "title": "天气",
-      "updated_at": "2026-05-16T16:05:05.191550",
+      "updated_at": "2026-10-17T17:42:36.982555",
       "turns": [
         {
           "role": "user",
@@ -2754,6 +3065,891 @@
               "snippet": "2026年05月16日深圳天气预报：多云，温度:26/20°C，南风3级。"
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年10月18日，星期日）天气：多云，最低气温 20°C，最高气温 26°C，南风3级。来源：天气网。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月18日深圳天气预报：多云，温度:26/20°C，南风3级。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-10-18",
+                "weekday_label": "星期日",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年10月18日，星期日）天气：多云，最低气温 20°C，最高气温 26°C，南风3级。来源：天气网。",
+          "created_at": "2026-10-17 17:42:36",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月18日深圳天气预报：多云，温度:26/20°C，南风3级。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-10-18",
+                "weekday_label": "星期日",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "session-test-weather-artifact": {
+      "session_id": "session-test-weather-artifact",
+      "title": "天气",
+      "updated_at": "2026-10-17T17:42:37.006479",
+      "turns": [
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年10月18日，星期日）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月18日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-10-18",
+                "weekday_label": "星期日",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年10月18日，星期日）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月18日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-10-18",
+                "weekday_label": "星期日",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "session-test-date": {
+      "session_id": "session-test-date",
+      "title": "今天几号",
+      "updated_at": "2026-10-17T17:42:37.031644",
+      "turns": [
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年10月18日，星期日。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年10月18日",
+                "weekday_label": "星期日",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年10月18日，星期日。",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年10月18日",
+                "weekday_label": "星期日",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "session-test-date-artifact": {
+      "session_id": "session-test-date-artifact",
+      "title": "今天几号",
+      "updated_at": "2026-10-17T17:42:37.055689",
+      "turns": [
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年10月18日，星期日。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年10月18日",
+                "weekday_label": "星期日",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年10月18日，星期日。",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年10月18日",
+                "weekday_label": "星期日",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "session-test-weather-leak": {
+      "session_id": "session-test-weather-leak",
+      "title": "天气",
+      "updated_at": "2026-10-20T13:30:53.545622",
+      "turns": [
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年10月18日，星期日）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月18日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-10-18",
+                "weekday_label": "星期日",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-10-17 17:40:59",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年10月18日，星期日）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月18日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-10-18",
+                "weekday_label": "星期日",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-10-17 17:42:37",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-10-20 13:19:11",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-10-20 13:19:11",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你是谁",
+          "created_at": "2026-10-20 13:19:20",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我是企业智能办公助手，可以帮你快速查询公司制度、薪酬、个人信息和剩余年假，也可以处理商旅下单，并协助生成几百字的作文、经验、总结或润色内容。",
+          "created_at": "2026-10-20 13:19:20",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你叫啥",
+          "created_at": "2026-10-20 13:19:23",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:19:23",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你是什么模型",
+          "created_at": "2026-10-20 13:19:29",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:19:29",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "写作文",
+          "created_at": "2026-10-20 13:19:46",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:19:46",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "写作文",
+          "created_at": "2026-10-20 13:20:02",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:20:02",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-10-20 13:29:19",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-10-20 13:29:19",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "写个作文",
+          "created_at": "2026-10-20 13:29:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:29:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "写个100字文章",
+          "created_at": "2026-10-20 13:30:38",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:30:38",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "写个100字文章",
+          "created_at": "2026-10-20 13:30:45",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:30:45",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "写文章",
+          "created_at": "2026-10-20 13:30:53",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:30:53",
+          "sources": [],
+          "artifacts": []
+        }
+      ]
+    },
+    "dbg-2": {
+      "session_id": "dbg-2",
+      "title": "你好，介绍一下你自己",
+      "updated_at": "2026-10-20T13:33:22.588177",
+      "turns": [
+        {
+          "role": "user",
+          "content": "你好，介绍一下你自己",
+          "created_at": "2026-10-20 13:33:22",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我没有找到足够的信息来直接回答这个问题。",
+          "created_at": "2026-10-20 13:33:22",
+          "sources": [],
+          "artifacts": []
+        }
+      ]
+    },
+    "dbg-3": {
+      "session_id": "dbg-3",
+      "title": "帮我写一篇关于公司年会的文章",
+      "updated_at": "2026-10-20T13:36:57.448265",
+      "turns": [
+        {
+          "role": "user",
+          "content": "帮我写一篇关于公司年会的文章",
+          "created_at": "2026-10-20 13:36:53",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "公司年会是一年里难得的相聚时刻，既是回望，也是出发。下面这篇稿子你可以直接用，也可以按实际情况替换其中的年份、数字和环节名称。\n\n年会开场，可以先从这一年的整体氛围写起。过去一年，大家在各自的岗位上忙碌，有加班到深夜的疲惫，也有项目落地时的欣喜。年会这天，会议室换成了宴会厅，工装换成了正装，平日里隔着屏幕沟通的同事终于坐到了一起，气氛一下子松弛下来。\n\n接着是回顾环节。领导上台总结全年工作，把关键成绩一一点出：业务规模稳步增长，几个重点项目按期交付，团队也在磨合中变得更加默契。这些数字背后，是每个部门、每个人的付出。总结不必太长，重点是把大家的努力说清楚、认可到位。\n\n然后是表彰。年度优秀员工、最佳新人、优秀团队依次上台领奖，掌声和笑声交织在一起。获奖代表简短发言，讲讲自己这一年的体会，往往比正式报告更能打动人。这一环节建议留足时间，让荣誉被看见，也让台下的同事受到鼓舞。\n\n晚宴和文艺表演是年会的高潮。同事们自编自演的节目轮番登场，唱歌、小品、舞蹈，水平未必专业，但胜在真诚和热闹。穿插其中的抽奖环节最能调动气氛，从三等奖到一等奖，每念出一个名字都引来一阵欢呼。席间大家举杯互道辛苦，平时没机会深聊的同事也能坐下来好好说几句话。\n\n最后是收尾。主持人可以请领导作简短的新年寄语，把来年的方向和期待讲明白，也把祝福送到每个人心里。年会在合影和道别中结束，但那份热闹和暖意会延续到新一年的工作中。\n\n写这类稿子时，建议多用具体的人和事，少用空泛的套话；数字和名字提前核对准确；篇幅控制在千字左右，读起来不累。如果你能告诉我公司所处的行业、年会规模和具体环节，我可以帮你把内容改得更贴合实际。",
+          "created_at": "2026-10-20 13:36:57",
+          "sources": [],
+          "artifacts": []
+        }
+      ]
+    },
+    "dbg-4": {
+      "session_id": "dbg-4",
+      "title": "写一篇200字的公司年会致辞",
+      "updated_at": "2026-10-20T13:37:19.257454",
+      "turns": [
+        {
+          "role": "user",
+          "content": "写一篇200字的公司年会致辞",
+          "created_at": "2026-10-20 13:37:17",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "各位同事，大家好！\n\n今晚我们欢聚一堂，共同回顾过去一年的奋斗历程。这一年，市场环境复杂多变，但大家迎难而上，交出了一份令人欣慰的答卷。每一个项目的落地、每一次客户的认可，都凝结着在座各位的心血与智慧。在此，我代表公司向大家表示衷心的感谢。\n\n成绩属于过去，未来仍需拼搏。新的一年，我们要继续保持务实进取的作风，在产品质量和服务水平上再下功夫，让团队协作更加顺畅高效。我相信，只要大家心往一处想、劲往一处使，我们一定能迈上新的台阶。\n\n最后，提前给大家拜个早年，祝各位同事身体健康、家庭幸福，也祝我们的公司蒸蒸日上。今晚请大家放松心情，尽情享受这美好的时光。谢谢大家！",
+          "created_at": "2026-10-20 13:37:19",
+          "sources": [],
+          "artifacts": []
+        }
+      ]
+    },
+    "dbg-server": {
+      "session_id": "dbg-server",
+      "title": "写一篇文章",
+      "updated_at": "2026-10-27T17:13:29.266436",
+      "turns": [
+        {
+          "role": "user",
+          "content": "写一篇文章",
+          "created_at": "2026-10-20 13:42:58",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你只说了“写一篇文章”，但没告诉我写什么主题、给谁看、大概多长、想要什么风格。这些信息我暂时无法确认，所以先不贸然动笔，免得写出来不是你要的。\n\n你可以补充几点，我就能直接写：一是主题或题目，比如“人工智能对办公效率的影响”“公司年会致辞”“秋季养生小知识”；二是用途和读者，比如给领导看的汇报、发公众号的科普、学生作文；三是篇幅，比如八百字左右或两千字以内；四是风格，偏正式、轻松还是偏文学。\n\n如果你只是想先看看效果，也可以给我一个方向，比如“随便写一篇关于坚持的短文”，我就按常见议论文的写法先写一版，你再提修改意见。",
+          "created_at": "2026-10-20 13:43:00",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "今天天气怎么样",
+          "created_at": "2026-10-27 16:12:30",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你想查哪个城市的天气？请直接告诉我具体城市，例如\"深圳天气\"。",
+          "created_at": "2026-10-27 16:12:30",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "深圳天气",
+          "created_at": "2026-10-27 16:12:33",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我暂时没查到「深圳天气」的可信的最新天气数据。你可以稍后重试，或告诉我更具体的日期。",
+          "created_at": "2026-10-27 16:12:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "深圳天气",
+          "created_at": "2026-10-27 17:13:01",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年10月28日，星期三）天气：晴，最低气温 23°C，最高气温 28°C。来源：博查。",
+          "created_at": "2026-10-27 17:13:01",
+          "sources": [
+            {
+              "doc_id": "https://bocha.cn/share/ea927f91-824d-495a-b5d9-c99bbe9c35b8",
+              "source_file": "博查",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月28日深圳天气预报:\n10/28 (周三):\n天气:晴,温度:28/23°C,风向风力:无持续风向<3级\n10/29 (周四):\n天气:晴转多云,温度:29/23°C,风向风力:无持续风向<3级\n10/30 (周五):\n天气:多云,温度:31/24°C,风向风力:无持续风向<3级\n10/31 (周六):\n天气:多云,温度:30/24°C,风向风力:无持续风向<3级\n11/01 (周日):\n天气:多云,温度:29/24°C,风向风力:无持续风向<3级\n11/02 (周一):\n天气:多云,温度:30/22°C,风向风力:无持续风向<3级\n11/03 (周二):\n天气:多云,温度:29/22°C,风向风力:东北风<3级"
+            },
+            {
+              "doc_id": "https://bocha.cn/share/c821ca88-76a4-4860-b3e7-93ed258eaed5",
+              "source_file": "博查",
+              "page_num": 2,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年10月28日广州天气预报:\n10/28 (周三):\n天气:多云转晴,温度:29/20°C,风向风力:无持续风向<3级\n10/29 (周四):\n天气:多云,温度:30/20°C,风向风力:无持续风向<3级\n10/30 (周五):\n天气:多云,温度:32/21°C,风向风力:无持续风向<3级\n10/31 (周六):\n天气:多云,温度:31/22°C,风向风力:无持续风向<3级\n11/01 (周日):\n天气:多云,温度:31/22°C,风向风力:无持续风向<3级\n11/02 (周一):\n天气:多云,温度:29/20°C,风向风力:无持续风向<3级\n11/03 (周二):\n天气:雨转多云,温度:28/19°C,风向风力:东北风<3级"
+            },
+            {
+              "doc_id": "https://news.qq.com/rain/a/20261027A0AYJA00",
+              "source_file": "腾讯网",
+              "page_num": 3,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "市三防指挥部各成员单位、各有关单位:经会商研判,下阶段我市台风暴雨及洪涝等灾害风险明显降低。根据《广东省防汛防旱防风条例》有关规定,市防汛防旱防风指挥部定于10月26日结束2026年汛期。转入非汛期后,请各区、各部门和各单位继续关注天气形势,抢抓冬春有利时机加快开展水毁风毁工程修复、积水内涝点和危险边坡等风险隐患治理,做好应急预案、指令清单等规章制度修编和应急物资储备更新、三防培训、科普宣教等工作。如遇特殊天气,请各成员单位按照职责分工和预案规定及时启动应急响应,落实防御应对措施。特此通知。深圳市防汛防旱防风指挥部2026年10月26日"
+            },
+            {
+              "doc_id": "http://www.fsonline.com.cn/FS_PLUS/300441644.html?nav=account&alias=rebang&cids=",
+              "source_file": "佛山日报",
+              "page_num": 4,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "27日,南部沿海市县多云,其余市县晴到多云。最低气温:粤北和珠三角北部市县17~21°C,南部沿海市县24~26°C,其余市县21~24°C;最高气温:粤北、珠三角北部和粤东北部市县26~29°C,粤西和珠三角中南部市县32~34°C,其余市县29~32°C。28日,南部市县多云间阴天,珠江口以西市县局部有小雨,其余市县多云到晴。最低气温:粤北和珠三角北部市县17~21°C,南部沿海市县24~27°C,其余市县21~24°C;最高气温:粤西和珠三角中南部市县30~32°C,其余市县27~30°C。29日,雷州半岛多云间阴天,有分散小雨,其余市县晴到多云。最低气温:粤北、珠三角北部和粤东北部市县16~21°C,珠江口和粤西沿海市县24~27°C,其余市县21~24°C;最高气温:粤西和珠三角中南部市县30~32°C,其余市县27~30°C。"
+            },
+            {
+              "doc_id": "http://www.eeo.com.cn/2026/1027/1076828.shtml",
+              "source_file": "经济观察网",
+              "page_num": 5,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "据广东天气消息,预计,未来几日广东大部天气干燥,昼夜温差较大。林火气象风险较高,注意森林防火和用火用电安全;27日-29日海面风力较大,注意水上交通、作业和活动安全。天气实况26日白天最高气温具体分布:全省大部分市县介于29~32°C,其中茂名高州、化州以及茂名市均录得全省最高气温33.2°C。27日早晨最低气温分布:粤西、珠三角南部市县以及粤东的沿海市县21~24°C,其余市县介于18~20°C,其中韶关仁化录得全省最低气温17.0°C。天气预报预计,未来几日广东省大部天气干燥,昼夜温差较大。具体来看,27日,南部沿海市县多云,其余市县晴到多云。白天最高气温:粤西和珠三角中南部市县32~34°C,其余市县29~32°C。28日,南部市县多云间阴天,珠江口以西市县局部有小雨,其余市县多云到晴。最低气温:粤北和珠三角北部市县17~20°C,南部沿海市县22~25°C,其余市县20~22°C;最高气温:粤西和珠三角中南部市县30~32°C,其余市县27~29°C。29-30日,雷州半岛多云间阴天,有分散小雨,其余市县晴到多云。最低气温:粤北、珠三角北部和粤东的北部市县18~21°C,粤西、珠江口沿海市县23~26°C,其余市县21~23°C;最高气温:粤西和珠三角中南部市县30~32°C,其余市县28~30°C。海上大风预报27日-29日早晨,粤东海面东北风6~7级阵风8级,中西部海面东北风6级阵风7~8级。温馨提醒1、27-29日广东省海面风力较大,海上作业和交通、海岛和滨海旅游做好安全防范措施。2、广东省大部天气干燥,林火气象风险较高,注意森林防火和用火用电安全。3、粤北部分市县早晚气温较低,注意适时添减衣物。来源:广东天气(作者\n南方网)"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-10-28",
+                "weekday_label": "星期三",
+                "summary": "晴",
+                "current_temp_c": null,
+                "temp_low_c": 23,
+                "temp_high_c": 28,
+                "feels_like_c": null,
+                "wind_text": "",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "博查",
+                "source_url": "https://bocha.cn/share/ea927f91-824d-495a-b5d9-c99bbe9c35b8",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "wind_text",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你还能做什么",
+          "created_at": "2026-10-27 17:13:08",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "我是你的企业智能办公助手，日常办公里的不少事情都可以交给我。比如帮你提交出差、请假、报销这类申请，查询审批进度和流程状态，整理会议安排、提醒待办事项，也能帮你查找公司制度、文档资料，或者把一段信息归纳成要点。\n\n如果你有具体的事情，直接告诉我就行，比如想请假、想查某个流程走到哪一步了，我来帮你处理。",
+          "created_at": "2026-10-27 17:13:09",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "生成110字作文",
+          "created_at": "2026-10-27 17:13:21",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "清晨的阳光透过窗棂洒在书桌上，我翻开那本旧相册，一张泛黄的照片映入眼帘。那是小时候和爷爷在院子里种树的场景，他握着我的小手，一铲一铲地培土。如今树已参天，爷爷却已不在。时光带走了许多，却把温暖留在了记忆深处。我合上相册，望向窗外那棵大树，心里默默说：谢谢您，教会我成长。",
+          "created_at": "2026-10-27 17:13:22",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "有100字吗",
+          "created_at": "2026-10-27 17:13:28",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你是在问刚才那段回答有没有一百字吧？如果是的话，我这边看不到你指的具体是哪一段，所以没法准确数给你。你可以把那段文字发给我，我帮你数一下字数，或者直接告诉我你想写多长，我按字数帮你调整。",
+          "created_at": "2026-10-27 17:13:29",
+          "sources": [],
+          "artifacts": []
         }
       ]
     }
