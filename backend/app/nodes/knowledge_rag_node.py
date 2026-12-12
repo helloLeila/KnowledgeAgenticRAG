@@ -27,26 +27,25 @@ async def knowledge_rag_node(state: dict) -> dict:
     KnowledgeAnswerPayload 映射为 LangGraph state 中的多个字段（给后面节点用的材料（答案、参考文档、来源、引用））。 兼容新旧数据格式，为下游节点提供统一的状态数据输出。
 
     Args:
-        state: 工作流状态字典，必传 query，可选传当前用户信息用于权限校验
+        state: 工作流状态字典，必须包含 query 与已认证的 current_user
         传入：用户搜索问题 + 登录用户身份权限（部门、角色、查看范围）
     执行：根据用户权限筛掉看不到的文档，再执行整套检索逻辑
     Returns:
         包含检索文档、草稿答案、引用来源、调试信息的状态字典
         即合规可查看的知识库文本片段，依托资料生成的回答内容，回答对应的原文资料出处，检索全流程日志（排查报错使用）
     参数：
-    - state: LangGraph 工作流状态字典，必须包含 "query" 键，可选包含 "user" 键。
-      state["user"] 应为 CurrentUser 类型，用于 ACL 解析；缺失时使用开放策略。
+    - state: LangGraph 工作流状态字典，必须包含 "query" 和 "current_user" 键。
+      current_user 用于 ACL 解析；缺失或类型错误时拒绝检索。
     
     """
 
     # 1. 提取查询语句与当前用户（用于ACL权限过滤）
     query = state["query"]
-    user = state.get("user")
+    user = state.get("current_user")
 
-    # 2.  校验用户身份格式，非法则降级为公开访问策略
-    if user is not None and not isinstance(user, CurrentUser):
-        # 若 state 中的 user 不是预期类型，降级为 None（开放策略）
-        user = None
+    # 未认证身份不能降级为开放检索策略。
+    if not isinstance(user, CurrentUser):
+        raise PermissionError("知识检索需要有效的登录用户身份")
     # 3. 执行标准RAG检索流水线，获取包含答案、引用与调试信息的完整载荷
     payload = await run_retrieval_pipeline(query, user=user)
 

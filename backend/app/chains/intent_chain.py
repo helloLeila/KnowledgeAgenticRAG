@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 
+from anthropic import AsyncAnthropic
 from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.prompts import ChatPromptTemplate
 
 from app.core.config import get_settings
 from app.core.llm import get_utility_chat_model
 from app.models.domain import IntentClassification
+
+logger = logging.getLogger(__name__)
+settings = get_settings()
 
 FEW_SHOTS = """
 用户：帮我查一下公司的差旅制度
@@ -39,12 +44,12 @@ KEYWORD_RULES: tuple[tuple[str, list[str], list[str]], ...] = (
     ("salary", ["薪酬", "工资", "总包", "奖金", "薪资", "个税", "收入"], ["personal"]),
     ("personal", ["年假", "合同", "身份证", "手机号", "个人信息", "入职", "部门"], ["knowledge"]),
     ("travel", ["机票", "酒店", "出差", "商旅", "预订", "航班", "舱位", "乘客"], ["knowledge"]),
-    ("knowledge", ["制度", "报销", "手册", "知识库", "规定", "政策", "流程", "标准", "FAQ"], ["travel"]),
+    ("knowledge", ["制度", "报销", "手册", "知识库", "规定", "政策", "流程", "标准", "FAQ", "差旅", "公司", "企业", "内部"], ["travel"]),
     (
         "web_research_write",
         [
             "今天", "明天", "昨天", "最新", "最近", "2026", "趋势",
-            "天气", "新闻", "查一下", "搜一下", "联网", "实时",
+            "天气", "新闻", "联网", "实时",
         ],
         ["direct_write", "knowledge"],
     ),

@@ -75,6 +75,22 @@ class TestDocumentPassesAcl:
         meta = {"visibility_scope": VisibilityScope.DEPARTMENT.value, "department": "Finance"}
         assert vectorstore._document_passes_acl(meta, sample_policy) is False
 
+    def test_unknown_visibility_scope_blocked(
+        self,
+        vectorstore: KnowledgeVectorStore,
+        sample_policy: AccessPolicy,
+    ) -> None:
+        """未知可见范围不能落入开放访问分支。"""
+        assert vectorstore._document_passes_acl({"visibility_scope": "unexpected"}, sample_policy) is False
+
+    def test_missing_visibility_scope_blocked(
+        self,
+        vectorstore: KnowledgeVectorStore,
+        sample_policy: AccessPolicy,
+    ) -> None:
+        """缺失可见范围的记录不能默认视为公开。"""
+        assert vectorstore._document_passes_acl({}, sample_policy) is False
+
     def test_private_owner_match(self, vectorstore: KnowledgeVectorStore) -> None:
         """private 文档 owner 匹配时可见。"""
         policy = AccessPolicy(
@@ -239,15 +255,24 @@ class TestMilvusKwargs:
         self, vectorstore: KnowledgeVectorStore
     ) -> None:
         """未显式启用 partition key schema 时不传 num_partitions。"""
-        kwargs = vectorstore._build_milvus_kwargs()
+        kwargs = vectorstore._build_milvus_connection_config()
         assert "num_partitions" not in kwargs
         assert "partition_key_field" not in kwargs
         assert kwargs["collection_name"] == vectorstore._settings.milvus_collection_name
 
-    def test_milvus_kwargs_register_stable_connection_alias(self, vectorstore: KnowledgeVectorStore) -> None:
-        """connection_args 使用稳定 alias 兼容 pymilvus ORM Collection。"""
-        kwargs = vectorstore._build_milvus_kwargs()
-        assert kwargs["connection_args"]["alias"] == vectorstore._milvus_connection_alias()
+    def test_milvus_kwargs_connection_args_use_uri_only(self, vectorstore: KnowledgeVectorStore) -> None:
+        """connection_args 只传 uri，交给 langchain-milvus 自己管理连接。
+
+        langchain-milvus 0.3.x 内部用 MilvusClient(**connection_args) 建连接，
+        MilvusClient 不接受 alias 参数；手动注册 ORM alias 会和 MilvusClient
+        自己生成的随机 alias 对不上，反而触发 "should create connection first"。
+        因此这里只断言 uri 存在、不再出现 alias 字段。
+        """
+        kwargs = vectorstore._build_milvus_connection_config()
+        assert kwargs["connection_args"]["uri"] == (
+            f"http://{vectorstore._settings.milvus_host}:{vectorstore._settings.milvus_port}"
+        )
+        assert "alias" not in kwargs["connection_args"]
 
 
 class TestRrfMerge:

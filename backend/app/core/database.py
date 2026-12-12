@@ -14,7 +14,7 @@ from app.services.seed_data import EMPLOYEES, PAYROLL_RECORDS
 
 
 def ensure_business_database() -> None:
-    """创建并填充本地 SQLite 样例数据库。"""
+    """创建本地 SQLite 业务表结构，不修改已有业务数据。"""
     settings = get_settings()
     db_path = Path(settings.business_db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,13 +53,24 @@ def ensure_business_database() -> None:
             )
             """
         )
-        cursor.execute("DELETE FROM employees")
-        cursor.execute("DELETE FROM payroll_records")
+        connection.commit()
+    finally:
+        connection.close()
 
-        cursor.executemany(
+
+def seed_business_database() -> None:
+    """显式、幂等地写入本地演示业务数据，不覆盖已有记录。"""
+    settings = get_settings()
+    db_path = Path(settings.business_db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_business_database()
+
+    with sqlite3.connect(db_path) as connection:
+        connection.executemany(
             """
-            INSERT INTO employees (
-                user_id, username, name, role, department, manager_id, phone, id_card, annual_leave, contract_end
+            INSERT OR IGNORE INTO employees (
+                user_id, username, name, role, department, manager_id, phone,
+                id_card, annual_leave, contract_end
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
@@ -78,10 +89,11 @@ def ensure_business_database() -> None:
                 for employee in EMPLOYEES
             ],
         )
-        cursor.executemany(
+        connection.executemany(
             """
-            INSERT INTO payroll_records (
-                record_id, user_id, payroll_month, base_salary, bonus, allowance, tax, social_security, total_package
+            INSERT OR IGNORE INTO payroll_records (
+                record_id, user_id, payroll_month, base_salary, bonus,
+                allowance, tax, social_security, total_package
             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             [
@@ -99,9 +111,6 @@ def ensure_business_database() -> None:
                 for record in PAYROLL_RECORDS
             ],
         )
-        connection.commit()
-    finally:
-        connection.close()
 
 
 def build_database_engine(database_url: str) -> Engine:
@@ -118,7 +127,7 @@ def build_database_engine(database_url: str) -> Engine:
 
 
 def ensure_postgres_business_database() -> None:
-    """当 PostgreSQL 可用时创建并填充业务样例表。"""
+    """当 PostgreSQL 可用时创建业务表结构，不修改已有业务数据。"""
     settings = get_settings()
     engine = build_database_engine(settings.postgres_database_url)
     try:
@@ -158,32 +167,47 @@ def ensure_postgres_business_database() -> None:
                     """
                 )
             )
-            connection.execute(text("DELETE FROM employees"))
-            connection.execute(text("DELETE FROM payroll_records"))
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO employees (
-                        user_id, username, name, role, department, manager_id, phone, id_card, annual_leave, contract_end
-                    ) VALUES (
-                        :user_id, :username, :name, :role, :department, :manager_id, :phone, :id_card, :annual_leave, :contract_end
-                    )
-                    """
-                ),
-                EMPLOYEES,
-            )
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO payroll_records (
-                        record_id, user_id, payroll_month, base_salary, bonus, allowance, tax, social_security, total_package
-                    ) VALUES (
-                        :record_id, :user_id, :payroll_month, :base_salary, :bonus, :allowance, :tax, :social_security, :total_package
-                    )
-                    """
-                ),
-                PAYROLL_RECORDS,
-            )
+    finally:
+        engine.dispose()
+
+
+def seed_postgres_business_database() -> None:
+    """显式、幂等地写入 PostgreSQL 演示数据，不覆盖已有记录。"""
+    settings = get_settings()
+    engine = build_database_engine(settings.postgres_database_url)
+    try:
+        ensure_postgres_business_database()
+        with engine.begin() as connection:
+            for employee in EMPLOYEES:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO employees (
+                            user_id, username, name, role, department, manager_id,
+                            phone, id_card, annual_leave, contract_end
+                        ) VALUES (
+                            :user_id, :username, :name, :role, :department, :manager_id,
+                            :phone, :id_card, :annual_leave, :contract_end
+                        ) ON CONFLICT (user_id) DO NOTHING
+                        """
+                    ),
+                    employee,
+                )
+            for record in PAYROLL_RECORDS:
+                connection.execute(
+                    text(
+                        """
+                        INSERT INTO payroll_records (
+                            record_id, user_id, payroll_month, base_salary, bonus,
+                            allowance, tax, social_security, total_package
+                        ) VALUES (
+                            :record_id, :user_id, :payroll_month, :base_salary, :bonus,
+                            :allowance, :tax, :social_security, :total_package
+                        ) ON CONFLICT (record_id) DO NOTHING
+                        """
+                    ),
+                    record,
+                )
     finally:
         engine.dispose()
 

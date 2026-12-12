@@ -13,6 +13,7 @@ from langchain_core.documents import Document
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.core.config import get_settings
+from app.models.knowledge import VisibilityScope
 from app.services.metadata_migration_service import migrate_document_metadata, needs_migration
 from app.services.seed_data import SEED_DOCUMENTS
 from app.vectorstore.milvus_client import get_knowledge_vectorstore
@@ -82,11 +83,28 @@ class KnowledgeService:
         return True
 
     def search(self, query: str, *, department: str | None = None, doc_type: str | None = None) -> list[dict[str, object]]:
-        """执行检索。"""
+        """执行检索（兼容旧接口，将 department/doc_type 转换为 AccessPolicy）。"""
+        from app.models.knowledge_retrieval import AccessPolicy
+        from app.models.knowledge import DocumentStatus, VisibilityScope
+
+        # 构造简单的 ACL 过滤表达式
+        milvus_filter_parts = [
+            f'status == "{DocumentStatus.ACTIVE.value}"',
+            "is_latest == true"
+        ]
+        if department:
+            milvus_filter_parts.append(f'department == "{department}"')
+        if doc_type:
+            milvus_filter_parts.append(f'doc_type == "{doc_type}"')
+
+        access_policy = AccessPolicy(
+            allowed_departments=[department] if department else [],
+            milvus_filter=" and ".join(milvus_filter_parts)
+        )
+
         return get_knowledge_vectorstore().search(
             query,
-            department=department,
-            doc_type=doc_type,
+            access_policy=access_policy,
             top_k=self._settings.knowledge_top_k,
         )
 
@@ -107,6 +125,10 @@ class KnowledgeService:
                     department=str(item["department"]),
                     doc_type=str(item["doc_type"]),
                     upload_time=str(item["upload_time"]),
+                    visibility_scope=str(
+                        item.get("visibility_scope", VisibilityScope.DEPARTMENT.value)
+                    ),
+                    owner_user_id=str(item.get("owner_user_id", "")),
                 )
             )
         get_knowledge_vectorstore().index_documents(documents)
@@ -124,9 +146,19 @@ class KnowledgeService:
                 doc_id=f"seed-{uuid4().hex[:10]}",
                 department=str(seed["department"]),
                 doc_type="txt",
+                visibility_scope=VisibilityScope.DEPARTMENT.value,
             )
 
-    def _register_document(self, *, file_path: Path, doc_id: str, department: str, doc_type: str) -> int:
+    def _register_document(
+        self,
+        *,
+        file_path: Path,
+        doc_id: str,
+        department: str,
+        doc_type: str,
+        visibility_scope: str = VisibilityScope.DEPARTMENT.value,
+        owner_user_id: str = "",
+    ) -> int:
         metadata = self.list_documents()
         upload_time = datetime.utcnow().isoformat()
         chunk_count = len(
@@ -136,6 +168,8 @@ class KnowledgeService:
                 department=department,
                 doc_type=doc_type,
                 upload_time=upload_time,
+                visibility_scope=visibility_scope,
+                owner_user_id=owner_user_id,
             )
         )
         metadata.append(
@@ -147,6 +181,12 @@ class KnowledgeService:
                 "upload_time": upload_time,
                 "chunk_count": chunk_count,
                 "storage_path": str(file_path),
+                "visibility_scope": visibility_scope,
+                "owner_user_id": owner_user_id,
+                "status": "active",
+                "version": "v1.0",
+                "is_latest": True,
+                "effective_at": upload_time,
             }
         )
         self._metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -160,6 +200,8 @@ class KnowledgeService:
         department: str,
         doc_type: str,
         upload_time: str,
+        visibility_scope: str = VisibilityScope.DEPARTMENT.value,
+        owner_user_id: str = "",
     ) -> list[Document]:
         loader = UnstructuredFileLoader(str(file_path))
         raw_documents = loader.load()
@@ -174,6 +216,10 @@ class KnowledgeService:
                     "department": department,
                     "upload_time": upload_time,
                     "doc_type": doc_type,
+                    "owner_user_id": owner_user_id,
+                    "status": "active",
+                    "visibility_scope": visibility_scope,
+                    "is_latest": True,
                 }
             )
         return split_documents

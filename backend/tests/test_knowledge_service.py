@@ -6,10 +6,12 @@ import json
 from pathlib import Path
 
 import pytest
+from langchain_core.documents import Document
 
 from app.core.config import get_settings
 from app.models.knowledge import DocumentStatus, VisibilityScope
 from app.services.knowledge_service import KnowledgeService
+import app.services.knowledge_service as knowledge_service_module
 
 
 @pytest.fixture
@@ -46,3 +48,27 @@ def test_migration_on_init(temp_knowledge_metadata: Path) -> None:
     assert migrated.get("visibility_scope") == VisibilityScope.DEPARTMENT.value
     assert migrated.get("status") == DocumentStatus.ACTIVE.value
     assert migrated.get("is_latest") is True
+
+
+def test_indexed_chunks_keep_department_visibility(monkeypatch, tmp_path: Path) -> None:
+    """部门文档切分后仍应保留部门 ACL 元数据。"""
+    class FakeLoader:
+        def __init__(self, _file_path: str) -> None:
+            pass
+
+        def load(self) -> list[Document]:
+            return [Document(page_content="部门内制度内容")]
+
+    monkeypatch.setattr(knowledge_service_module, "UnstructuredFileLoader", FakeLoader)
+    service = KnowledgeService.__new__(KnowledgeService)
+
+    chunks = service._load_and_split(
+        file_path=tmp_path / "policy.txt",
+        doc_id="doc-finance",
+        department="Finance",
+        doc_type="txt",
+        upload_time="2026-01-01T00:00:00+00:00",
+    )
+
+    assert chunks[0].metadata["visibility_scope"] == VisibilityScope.DEPARTMENT.value
+    assert chunks[0].metadata["department"] == "Finance"

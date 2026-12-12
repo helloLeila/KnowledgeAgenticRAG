@@ -6,34 +6,42 @@ vi.mock("../src/stores/session", () => ({
   sessionState: { accessToken: "" },
 }));
 
-class FakeEventSource {
-  static lastInstance: FakeEventSource | null = null;
+// 把一个对象编码成后端 SSE 的一条事件：data: {紧凑JSON}\n\n
+function encodeSSE(obj: unknown): Uint8Array {
+  return new TextEncoder().encode(`data: ${JSON.stringify(obj)}\n\n`);
+}
 
-  onmessage: ((event: MessageEvent) => void) | null = null;
-  onerror: ((event: Event) => void) | null = null;
-  closed = false;
-
-  constructor(public url: string) {
-    FakeEventSource.lastInstance = this;
-  }
-
-  close(): void {
-    this.closed = true;
-  }
+// 造一个假的 fetch Response，其 body.getReader() 按顺序吐出给定的字节块，吐完返回 done。
+function makeStreamingResponse(chunks: Uint8Array[]): Response {
+  let index = 0;
+  const reader = {
+    read: () =>
+      Promise.resolve(
+        index < chunks.length
+          ? { value: chunks[index++], done: false }
+          : { value: undefined, done: true },
+      ),
+    cancel: () => Promise.resolve(),
+  };
+  return {
+    ok: true,
+    status: 200,
+    body: { getReader: () => reader },
+  } as unknown as Response;
 }
 
 describe("openChatStream", () => {
-  const originalEventSource = globalThis.EventSource;
+  const originalFetch = globalThis.fetch;
 
   beforeEach(() => {
-    globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
-    FakeEventSource.lastInstance = null;
+    vi.restoreAllMocks();
   });
 
   afterEach(() => {
-    globalThis.EventSource = originalEventSource;
+    globalThis.fetch = originalFetch;
   });
 
+  // __TESTS__
   it("dispatches artifact events to the caller", async () => {
     const handlers = {
       onToken: vi.fn(),
@@ -43,25 +51,60 @@ describe("openChatStream", () => {
       onArtifact: vi.fn(),
     };
 
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      makeStreamingResponse([
+        encodeSSE({
+          type: "artifact",
+          artifact: { kind: "date_card", version: 1, data: { title: "今天" } },
+        }),
+        encodeSSE({ type: "done" }),
+      ]),
+    );
+
     const { openChatStream } = await import("../src/composables/useChatStream");
     const { sessionState } = await import("../src/stores/session");
     sessionState.accessToken = "access-token";
 
     openChatStream("session-1", "今天几号", handlers as never);
 
-    FakeEventSource.lastInstance?.onmessage?.(
-      new MessageEvent("message", {
-        data: JSON.stringify({
-          type: "artifact",
-          artifact: { kind: "date_card", version: 1, data: { title: "今天" } },
-        }),
-      }),
+    await vi.waitFor(() => {
+      expect(handlers.onArtifact).toHaveBeenCalledWith({
+        kind: "date_card",
+        version: 1,
+        data: { title: "今天" },
+      });
+    });
+    expect(handlers.onDone).toHaveBeenCalled();
+  });
+
+  it("reassembles a JSON payload split across two chunks", async () => {
+    const handlers = {
+      onToken: vi.fn(),
+      onSources: vi.fn(),
+      onDone: vi.fn(),
+      onError: vi.fn(),
+    };
+
+    // 把一条完整事件从中间劈成两块，模拟 JSON 跨 chunk 边界的真实情况。
+    const full = `data: ${JSON.stringify({ type: "token", content: "差旅报销" })}\n\n`;
+    const splitAt = 20;
+    const encoder = new TextEncoder();
+
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      makeStreamingResponse([
+        encoder.encode(full.slice(0, splitAt)),
+        encoder.encode(full.slice(splitAt)),
+        encodeSSE({ type: "done" }),
+      ]),
     );
 
-    expect(handlers.onArtifact).toHaveBeenCalledWith({
-      kind: "date_card",
-      version: 1,
-      data: { title: "今天" },
+    const { openChatStream } = await import("../src/composables/useChatStream");
+
+    openChatStream("session-1", "差旅报销", handlers as never);
+
+    await vi.waitFor(() => {
+      expect(handlers.onToken).toHaveBeenCalledWith("差旅报销");
     });
+    expect(handlers.onError).not.toHaveBeenCalled();
   });
 });

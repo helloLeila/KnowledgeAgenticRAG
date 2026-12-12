@@ -2,6 +2,66 @@
 
 企业智能办公助手是一个面向企业内部场景的 AI 办公平台，提供统一的对话入口，覆盖知识检索、薪酬查询、个人信息查询和商旅代办四类核心业务，支持闲聊查询各地天气、日期、帮我写作等附加功能。
 
+## 快速启动
+
+### 开发模式（推荐）
+
+```bash
+# 1. 启动基础设施（Postgres + Redis + Milvus + MinIO + etcd）
+docker-compose up -d
+docker-compose up -d milvus attu
+
+# 2. 启动后端（本地运行，支持热重载和调试）
+make dev-backend
+
+# 3. 启动前端（新终端窗口）
+make dev-frontend
+
+```
+
+首次需要演示员工/薪酬数据时，在 `backend` 目录显式执行一次 seed；服务启动不会自动重置或覆盖业务数据：
+
+```bash
+cd backend
+../.venv/bin/python -m scripts.seed_business_demo --backend sqlite
+```
+
+使用 PostgreSQL 时将 `--backend sqlite` 改为 `--backend postgres`。该命令只补入缺少的样例记录，不更新或删除已有记录。
+
+**访问地址：**
+- 前端：`http://localhost:5173`
+- 后端 API：`http://localhost:8321`
+- Milvus 可视化（Attu）：`http://localhost:8001`
+  - Attu 管理员账号：`admin` / `Milvus&100`
+  - Milvus 连接信息：Host: `milvus`, Port: `19530`（用户名密码留空）
+
+### 生产模式
+
+```bash
+# 启动所有服务（包括容器化的后端）
+docker-compose --profile production up -d
+```
+
+### 常用命令
+
+```bash
+# 查看容器状态
+docker-compose ps
+
+# 查看后端日志
+docker logs -f ruirui-backend  # 容器模式
+# 或直接看终端输出（开发模式）
+
+# 重启某个服务
+docker-compose restart milvus
+
+# 停止所有服务
+docker-compose down
+
+# 运行测试
+make test-backend
+```
+
 ## 核心能力
 
 - 企业rag知识库检索：支持文档上传、切分、索引构建、检索问答和引用溯源

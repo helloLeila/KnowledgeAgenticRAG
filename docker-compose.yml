@@ -16,6 +16,17 @@ services:
       timeout: 5s
       retries: 5
 
+  attu:
+    image: zilliz/attu:latest
+    container_name: ruirui-attu
+    ports:
+      - "8001:3000"
+    environment:
+      MILVUS_URL: milvus:19530
+    depends_on:
+      milvus:
+        condition: service_healthy
+
   redis:
     image: redis:7.4-alpine
     container_name: ruirui-redis
@@ -59,8 +70,8 @@ services:
     image: minio/minio:RELEASE.2024-05-28T17-19-04Z
     container_name: ruirui-milvus-minio
     environment:
-      MINIO_ACCESS_KEY: minioadmin
-      MINIO_SECRET_KEY: minioadmin
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
     command: minio server /minio_data --console-address ":9001"
     ports:
       - "9000:9000"
@@ -68,7 +79,7 @@ services:
     volumes:
       - ./volumes/minio:/minio_data
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "mc", "ready", "local"]
       interval: 30s
       timeout: 20s
       retries: 3
@@ -101,6 +112,7 @@ services:
       retries: 3
 
   backend:
+    profiles: ["production"]
     build:
       context: .
       dockerfile: backend/Dockerfile
