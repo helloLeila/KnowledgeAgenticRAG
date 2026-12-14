@@ -7,6 +7,8 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -26,12 +28,28 @@ WRITERS = {
     "W3": ("shipping", "shipping(discounted): 0 if discounted >= 10000 else 500"),
     "W4": ("tax", "tax(discounted): discounted // 20"),
 }
-WORKER_CASES = {
-    "W1": [([], 0), ([0], 0), ([1, 2, 3], 6), ([6000, 6000], 12000)],
-    "W2": [(0, 0), (9, 0), (10, 1), (99, 9), (10000, 1000)],
-    "W3": [(0, 500), (9999, 500), (10000, 0), (10001, 0)],
-    "W4": [(0, 0), (19, 0), (20, 1), (21, 1), (10000, 500)],
+WORKER_CHECKS = '''"""冻结的 Worker 模块验收，不依赖共享 checkout 入口。"""
+from importlib import import_module
+import sys
+
+CASES = {
+    "W1": ("parts.subtotal", "subtotal", [([], 0), ([0], 0), ([1, 2, 3], 6), ([6000, 6000], 12000)]),
+    "W2": ("parts.discount", "discount", [(0, 0), (9, 0), (10, 1), (99, 9), (10000, 1000)]),
+    "W3": ("parts.shipping", "shipping", [(0, 500), (9999, 500), (10000, 0), (10001, 0)]),
+    "W4": ("parts.tax", "tax", [(0, 0), (19, 0), (20, 1), (21, 1), (10000, 500)]),
 }
+
+task_id = sys.argv[1]
+module_name, function_name, cases = CASES[task_id]
+function = getattr(import_module(module_name), function_name)
+for value, expected in cases:
+    actual = function(value)
+    if actual != expected:
+        raise SystemExit(
+            f"input={value!r}: expected={expected!r}, actual={actual!r}"
+        )
+print(f"{task_id}_UNIT_TESTS_PASS")
+'''
 TASKS = ("COORD", *WAVE, "INT", "REVIEW", "QA")
 CHECKS = '''"""冻结的集成验收，不允许 Worker 修改。"""
 import unittest
@@ -162,16 +180,43 @@ def allowed_files(task_id):
 
 def worker_test_command(task_id):
     """输入 Writer 角色，返回只依赖该模块的边界测试命令；未知角色抛 KeyError。"""
-    function = WRITERS[task_id][0]
-    script = (
-        f"from parts.{function} import {function}\n"
-        f"for value, expected in {WORKER_CASES[task_id]!r}:\n"
-        f"    actual = {function}(value)\n"
-        "    if actual != expected:\n"
-        "        raise SystemExit(f'input={value!r}: expected={expected!r}, actual={actual!r}')\n"
-        f"print('{task_id}_UNIT_TESTS_PASS')\n"
-    )
-    return [sys.executable, "-B", "-c", script]
+    if task_id not in WRITERS:
+        raise KeyError(task_id)
+    return [sys.executable, "-B", "verify_worker.py", task_id]
+
+
+def is_read_probe(item):
+    """仅识别普通文件探查及其短路组合；不明语法或非预期退出码仍阻断。"""
+    command = item.get("command")
+    if not isinstance(command, str) or item.get("exit_code") not in (1, 2, 127):
+        return False
+    try:
+        argv = shlex.split(command)
+        if len(argv) == 3 and argv[0] in ("/bin/zsh", "/bin/sh", "/bin/bash") and argv[1] in ("-c", "-lc"):
+            command = argv[2]
+        if any(char in command for char in "$`<>;|()\n"):
+            return False
+        parts = [shlex.split(part) for part in command.split("&&")]
+    except ValueError:
+        return False
+    for args in parts:
+        if args[:1] == ["PYTHONDONTWRITEBYTECODE=1"]:
+            args = args[1:]
+        if not args or any("&" in arg for arg in args):
+            return False
+        tool = Path(args[0])
+        if tool.parent not in (Path("."), Path("/bin"), Path("/usr/bin")):
+            return False
+        if tool.name in {"ls", "pwd", "cat", "printf"}:
+            continue
+        if tool.name == "sed" and len(args) >= 4 and args[1] == "-n" and re.fullmatch(r"\d+,\d+p", args[2]) and all(not x.startswith("-") for x in args[3:]):
+            continue
+        if tool.name == "rg" and args[1:2] == ["--files"] and all(
+            not arg.startswith("-") or arg in ("-g", "--glob", "--hidden") for arg in args[2:]
+        ):
+            continue
+        return False
+    return True
 
 
 def validate_plan(plan, nonce, expected_contract=None):
@@ -283,10 +328,13 @@ class TeamRun:
         write_json(context_path, context)
         context_instruction = (
             "Context JSON 已内嵌在下方，可直接读取，不需要调用工具获取相同内容。"
-            if task_id == "COORD" else "先读取 Context JSON 和其中指定的契约。"
+            if task_id == "COORD" else (
+                "请直接读取以下已知文件，路径均已提供，无需搜索目录或探查 Git。\n"
+                f"{shlex.join(['cat', str(context_path), context['contract'], context['plan']])}\n"
+            )
         )
         prompt = (
-            f"Task: {task_id}\nContext: {context_path}\n\n"
+            f"Task: {task_id} batch={self.path.name}\nContext: {context_path}\n\n"
             "这是隔离的小型编排验证。"
             + context_instruction +
             "只执行本角色任务；不得派生其他 Agent，不得安装依赖或联网，"
@@ -439,7 +487,9 @@ class TeamRun:
                     task["status"] = "failed"
                     raise ValueError(f"{task_id}: exit={exit_code}; see {task_id}.stderr.log")
                 try:
-                    evidence = inspect_events(self.path / f"{task_id}.jsonl")
+                    evidence = inspect_events(
+                        self.path / f"{task_id}.jsonl", read_probe=is_read_probe,
+                    )
                 except ValueError as exc:
                     task.update(status="failed", error=str(exc))
                     raise ValueError(f"{task_id}: {exc}; see {task_id}.jsonl") from exc
@@ -448,6 +498,8 @@ class TeamRun:
                     raise ValueError(f"{task_id}: event capture mismatch")
                 task.update(status="agent_done", **evidence)
                 del self.active[task_id]
+                for warning in evidence["probe_warnings"]:
+                    self.emit("probe_warning", task_id, message=warning)
                 self.emit("agent_done", task_id, exit_code=0)
             self.sync()
             if self.active:
@@ -513,8 +565,9 @@ class TeamRun:
         git(source, "init", "--quiet")
         (source / "parts").mkdir()
         (source / "parts" / "__init__.py").write_text("", encoding="utf-8")
+        (source / "verify_worker.py").write_text(WORKER_CHECKS, encoding="utf-8")
         (source / "verify_checkout.py").write_text(CHECKS, encoding="utf-8")
-        git(source, "add", "parts/__init__.py", "verify_checkout.py")
+        git(source, "add", "parts/__init__.py", "verify_worker.py", "verify_checkout.py")
         git(source, "commit", "--quiet", "-m", "EXP-02 frozen test baseline")
         baseline = git(source, "rev-parse", "HEAD")
         self.summary["baseline_commit"] = baseline
@@ -626,9 +679,11 @@ class TeamRun:
                 instruction = (
                     assignments[task_id]["instructions"]
                     + "\n精确实现 Context 中的 rule，只新增 allowed_files 两个文件。"
+                    "parts/ 已存在，wiring/ 尚不存在，创建接线清单时一并创建该目录。"
                     "wiring JSON 必须包含 task_id、module（源码相对路径）、function（函数名）、"
                     "contract_sha256；不得修改共享入口、测试、Git 或其他任务目录。"
-                    "完成后按参数数组原样执行 Context.test_command，只测试自己的模块。"
+                    "完成后只运行以下模块测试，逐字执行整行，禁止改写成内联代码。\n"
+                    f"{shlex.join(context['test_command'])}\n"
                     "当前阶段 checkout.py 尚不存在，verify_checkout.py 属于 INT 完成后的集成验收。"
                     "禁止执行 verify_checkout.py、unittest discover 或 pytest 全量测试；"
                     "不得为运行集成测试创建占位 checkout.py。"

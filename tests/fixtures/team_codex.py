@@ -62,6 +62,16 @@ def main():
     if mode == "fail_worker" and task_id == "W2":
         print("Error: intentional worker failure", file=sys.stderr)
         return 7
+    if mode == "probe_errors" and task_id in {"W1", "W2", "AUDIT"}:
+        command, code = {
+            "W1": ("ls -la parts wiring", 1),
+            "W2": ("PYTHONDONTWRITEBYTECODE=1 /bin/sed -n '1,240p' verify_worker.py && /bin/cat parts/__init__.py", 127),
+            "AUDIT": ("pwd && printf '%s' context && sed -n '1,240p' ctx && rg --files -g '*.md'", 1),
+        }[task_id]
+        event("item.completed", item={
+            "type": "command_execution", "command": "/bin/zsh -lc \"" + command + "\"",
+            "exit_code": code, "status": "failed", "aggregated_output": "probe failed",
+        })
     if task_id == "COORD":
         if mode == "coord_input":
             if "Context JSON:\n" not in prompt:

@@ -89,6 +89,8 @@ def describe(event):
         )
     if kind == "agent_done":
         return f"{prefix} 进程退出 0，交付待验收"
+    if kind == "probe_warning":
+        return f"{prefix} 探查告警（不计入验收） {event['message']}"
     if kind == "worktree_created":
         return f"{prefix} Worktree 就绪：{event['cwd']}"
     if kind == "contract_frozen":

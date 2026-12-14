@@ -2,6 +2,19 @@
 
 更新日期：2026-12-14。
 
+**脚本批次 `uuh795qz` 已通过。** Python 新建 9 个真实 Codex 会话，五路共同活跃 14.534 秒。四份提交依次合入，INT 完成接线，REVIEW 和 QA 均通过，执行器复验得到 `CHECKOUT_TESTS_PASS`。详见[运行摘要](../../demo-dispatch/team-runs/20261214-211204-uuh795qz/summary.json)和[复验结果](../../demo-dispatch/team-runs/20261214-211204-uuh795qz/verification.json)。
+
+**查看已有会话**，在终端执行 `codex resume --all --include-non-interactive`，输入 `uuh795qz` 搜索。实测显示 9 条。用上下键选角色，`Ctrl+T` 预览，`Enter` 进入会话，`Ctrl+C` 退出列表。
+
+**只回放本次流程**，以下命令不派发新任务，能在任意工作目录执行。
+
+```bash
+cd /Users/leila/Documents/coding/tongtong
+.venv/bin/python bin/observe_team.py --run-dir demo-dispatch/team-runs/20261214-211204-uuh795qz
+```
+
+另一次原生子会话批次 `3wkrq91s` 使用已有总控，新增 8 个子会话，也已通过。原生记录位于 `demo-dispatch/native-runs/`，脚本记录位于 `demo-dispatch/team-runs/`，两批分开计数。
+
 ## 一. 目标与验收边界
 
 本实验验证用户给出的团队协作模式的轻量版：**总控 Agent 确认固定契约、生成任务书 → 五个独立 Worker 会话并行 → 四个独占 Worktree 交付 → 串行总装 → 独立审查、QA 双签。**
@@ -78,7 +91,7 @@ INT 导入四个模块实现 `checkout(prices)`，返回 subtotal、discount、s
 
 ### （三）测试命令按阶段分配
 
-W1–W4 的 `Context.test_command` 是参数数组，使用 `python -B -c` 直接导入各自模块，覆盖零值、整数取整和运费阈值。Worker 按该数组执行，不需要创建测试文件。四路交付后，执行器独立运行相同测试，结果写入 `<任务>.verification.json`；通过后才提交并进入串行总装。
+W1–W4 使用基线内冻结的 `verify_worker.py`。任务书包含能直接执行的单行命令，例如 `.venv/bin/python` 的绝对路径加 `-B verify_worker.py W2`。脚本只导入指定角色的模块，覆盖零值、整数取整和运费阈值。执行器按 `Context.test_command` 的参数数组独立复验，结果写入 `<任务>.verification.json`，通过后才提交并进入串行总装。
 
 `verify_checkout.py` 依赖 INT 才创建的 `checkout.py`。Writer 阶段禁止运行该集成测试、`unittest discover` 或全量 `pytest`，也禁止创建占位入口。集成测试在 INT 接线完成后执行，由 QA 实跑并由执行器复验。
 
@@ -89,7 +102,7 @@ W1–W4 的 `Context.test_command` 是参数数组，使用 `python -B -c` 直�
 在普通 macOS Terminal 或 iTerm 中执行：
 
 ```bash
-cd <仓库根目录>
+cd /Users/leila/Documents/coding/tongtong
 .venv/bin/python bin/dispatch_team.py --probe-only
 ```
 
@@ -104,24 +117,26 @@ cd <仓库根目录>
 ### （二）终端 A：启动完整实验
 
 ```bash
-cd <仓库根目录>
-.venv/bin/python bin/dispatch_team.py
+cd /Users/leila/Documents/coding/tongtong
+.venv/bin/python bin/dispatch_team.py --effort medium
 ```
 
 A 终端首先打印 `RUN_DIR=.../demo-dispatch/team-runs/<本次目录>`，随后显示关键阶段和任务进度。它不会自动打开第二个终端。
 
-默认使用应用内 Codex CLI 和当前模型；本轻量实验显式请求 `medium` 推理强度，避免无意继承全局 `high` 配置。可用 `--codex /绝对路径` 指定 CLI，用 `--model 模型名` 选择模型，用 `--effort low|medium|high|xhigh|inherit` 选择请求的推理强度；`inherit` 沿用 CLI 配置。每个会话的超时默认 240 秒，可用 `--timeout` 调整。模型名和推理强度仅作为请求参数记录，本实验没有验证中转服务内部的实际模型身份或参数生效情况。
+CLI 的选择优先级为 `--codex /绝对路径` → `CODEX_BIN` → PATH 中的 `codex`。默认沿用 CLI 当前模型，显式请求 `medium` 推理强度。可用 `--model 模型名` 和 `--effort low|medium|high|xhigh|inherit` 调整请求，`inherit` 沿用 CLI 配置。`--timeout` 默认 240 秒，按单个会话计时。模型名和推理强度仅作为请求参数记录，本实验没有验证中转服务内部的实际模型身份或参数生效情况。
 
 ### （三）终端 B：看会话数量与并发过程
 
 等 A 终端打印 RUN_DIR 后，在第二个窗口执行：
 
 ```bash
-cd <仓库根目录>
+cd /Users/leila/Documents/coding/tongtong
 .venv/bin/python bin/observe_team.py --latest
 ```
 
 `--latest` 只选择最近一份 EXP-02 运行；EXP-01 的日志不会混入。绑定目录后不会自动跳到后续运行。多个实验同时启动时，用 A 的实际路径显式传入 `--run-dir`。
+
+出现 `no such file or directory: .venv/bin/python` 时，先用 `pwd` 核对两个终端都在 `tongtong`。本机 `tongtong-test` 工作树没有这份虚拟环境。
 
 屏幕会逐项显示：
 
@@ -171,12 +186,49 @@ A、B 两个终端都显示简洁活动记录，包括工具执行、消息阶�
 
 观测器启动得晚会回放历史语义事件，事件内保留当时计数。`Ctrl+C` 停止 B 终端只停止观测；A 终端 `Ctrl+C` 会中止执行，并尝试终止已派发进程组。受限系统若拒绝组信号，会退回回收直接子进程，并记录 `cancellation_scope=process`。
 
+### （五）在 Codex 原生会话中查看
+
+脚本批次 `uuh795qz` 的 9 个角色均已在本机 Codex CLI 列表中核实。它们的来源为 `exec`，分布在不同工作目录。脚本用 `coordinator_thread_id` 记录任务归属，桌面侧栏不会据此生成原生父子关系。下表提供本地协议链接，桌面端跳转效果未验证。
+
+| 阶段 | 脚本批次 `uuh795qz` 的会话 |
+|---|---|
+| 冻结契约 | [COORD](codex://threads/01a274ae-87ba-7331-9906-a1e9c57a6ddd) |
+| 五路并行 | [W1 小计](codex://threads/01a274af-1091-7eb0-825e-d38ab50808fb) · [W2 折扣](codex://threads/01a274af-1091-7db2-a402-032e85294cec) · [W3 运费](codex://threads/01a274af-1090-7ad3-9819-2f1fe35f31b8) · [W4 税额](codex://threads/01a274af-1091-78d3-b6a8-9c4a37f69378) · [AUDIT 契约审计](codex://threads/01a274af-108e-7590-bc3c-ac3ab67a8226) |
+| 总装 | [INT](codex://threads/01a274b0-ce31-76a0-8176-c0274d9aa35a) |
+| 双签 | [REVIEW](codex://threads/01a274b1-74f4-7c51-b7f8-316311eb8db1) · [QA](codex://threads/01a274b1-74f4-7ff3-8127-dfcf59e34f06) |
+
+要查某个角色具体执行过的命令、退出码和输出，可在终端读取原始 `item.completed` 事件。以下示例只看本次 W2。
+
+```bash
+cd /Users/leila/Documents/coding/tongtong
+.venv/bin/python -B -c '
+import json, sys
+for line in sys.stdin:
+    event = json.loads(line)
+    item = event.get("item", {})
+    if event["type"] == "item.completed" and item.get("type") == "command_execution":
+        print(item["command"], "exit=", item["exit_code"], item.get("aggregated_output", ""), sep="\n")
+' < demo-dispatch/team-runs/20261214-211204-uuh795qz/W2.jsonl
+```
+
+### （六）原生子智能体批次 `3wkrq91s`
+
+在桌面应用中打开[总控对话](codex://threads/01a2739b-b873-71b2-b6bc-65e876ffef77)，展开子智能体活动，选择对应角色查看工具调用和回执。交互式 Codex CLI 里可用 `/subagents` 切换可用的子会话。下列链接使用桌面应用的本地会话协议，需要在保存这些会话的机器上打开。
+
+| 阶段 | 批次 `3wkrq91s` 的原生会话 |
+|---|---|
+| 五路并行 | [W1 小计](codex://threads/01a2749f-ea53-7ba0-81b1-45e782d9b953) · [W2 折扣](codex://threads/01a2749f-eae2-7cd1-9b19-9f47b9f2c895) · [W3 运费](codex://threads/01a2749f-eb23-7d92-8964-1b686f23e406) · [W4 税额](codex://threads/01a2749f-eb58-7fd3-b459-e510273aa014) · [AUDIT 契约审计](codex://threads/01a2749f-eb90-7ba3-b91f-79edd258e820) |
+| 串行总装 | [INT 共享入口](codex://threads/01a274a1-5ea0-7620-a469-50c6721bc0e7) |
+| 独立双签 | [REVIEW 静态终审](codex://threads/01a274a2-e440-7cc3-b102-f47dfd35127a) · [QA 测试验收](codex://threads/01a274a2-e499-7912-905d-aedee98f9717) |
+
 ## 四. 门禁与失败处理
 
 | 触发条件 | 处理 |
 |---|---|
 | 总控无法初始化、返回非法 JSON、篡改固定契约或扩大白名单 | 不启动 Worker |
 | 任一 Worker 非零退出或超时 | 终止尚在运行的同批任务，跳过 INT/终审/QA |
+| 角色内的简单文件探查失败，符合 `is_read_probe` 的命令和退出码限制 | 记录 `probe_warnings`，显示探查告警，不计入验收证据 |
+| 测试、写入、无法识别的工具命令失败 | 阻断验收，即使 CLI 最终退出 0 |
 | 两个任务出现相同 thread ID | 拒绝作为独立会话通过 |
 | 未观察到五会话同时活跃 | 阻断总装，保留实际峰值 |
 | 修改非独占文件、改 Git HEAD、漏产物或接线清单不匹配 | 阻断合入 |
@@ -214,8 +266,8 @@ A、B 两个终端都显示简洁活动记录，包括工具执行、消息阶�
 
 2026-12-14 验证结果：
 
-- 实验测试共 24 项通过，包含 EXP-01 的 8 项和 EXP-02 的 16 项。覆盖总控内嵌输入、契约防篡改、只有中间消息时的超时诊断、含引号契约的 schema 兼容性、上游错误即时阻断和旧版日志的错误恢复；同时保留五会话重叠、独占路径、串行合入、双签阻断、失败取消、独立会话 ID 和单会话探针验证。新增三项覆盖：共享入口尚不存在时四路模块测试通过、提前执行集成测试仍被阻断且诊断明确、观测器从命令事件恢复工具失败根因。
-- 项目完整验收 `make test-backend` 已再次执行，聊天记录通过 `CHAT_HISTORY_PATH` 隔离到临时目录。仍有既有失败：`backend/tests/test_web_search_node.py:169` 的 `test_weather_query_with_dali_city_name_does_not_require_ip`。该项未在本实验中修复，不能宣称项目全量测试通过。
+- 实验测试共 28 项通过，包含 EXP-01 的 8 项和 EXP-02 的 20 项。覆盖真实 shell 执行短命令、错误折扣实现被拒绝、九份任务书标明角色与批次、探查告警隔离及测试和写入失败仍阻断。
+- 本轮 `make test-backend` 全量通过，使用 `TONGTONG_TESTING=1` 和临时 `CHAT_HISTORY_PATH`。此前的大理天气用例本轮通过，本次编排修复未修改后端。
 
 真实模型探针已在当前工具环境尝试：
 
@@ -289,13 +341,31 @@ W1 CLI exit=0；其中一条工具命令 exit=1
 
 该记录证明五个独立会话曾同时活跃，完整流程仍未通过。根因是 Writer 任务书没有规定测试执行阶段，W1 提前运行依赖共享入口的集成测试。修复后已明确角色测试边界、提供四路模块测试命令并增加执行器复验，同时保留命令失败阻断门禁。新版观测器已回放本次原始记录并显示具体根因。
 
-**本次阶段边界修复已通过 24 项自动化测试，真实模型完整九会话流程尚未重新验收。** 下一次在普通终端执行不带 `--probe-only` 的完整命令，使用新运行目录核对结果；原有失败目录保持不变。
+2026-12-14 20:44 的脚本批次 `20261214-204404-nmb94di7` 新增 6 个会话，峰值 5。[W2](codex://threads/01a27495-d01c-7160-adb8-b2e0d27d5175) 把多行 `python -c` 的引号转写成字面量 `\x27`，触发 `SyntaxError`。同一会话后来重试成功，执行器仍因首次测试命令失败而阻断。现已改用冻结的 `verify_worker.py W2` 短命令，四份源码副本均已用冻结脚本经 zsh 验证通过。
 
-测试入口：
+20:54 的脚本批次 `20261214-205412-7pkxsxpc` 在工具环境初始化嵌套 CLI 时收到 `Operation not permitted`，新建会话数为 0。当前对话权限调整后，后续两批均成功初始化。现有日志未定位到被拒绝的具体系统调用。
+
+原生批次 `20261214-205534-3wkrq91s` 使用已有总控对话和 8 个新增子会话。五个并行任务的 `task_started` 与 `task_complete` 区间在北京时间 20:56:07.389 至 20:56:44.297 重叠 36.908 秒。验收四份白名单、接线清单及模块测试后，按 W1 到 W4 顺序串行合入。INT 仅新增 `checkout.py`，集成提交为 `53a7571fca8a7990eb0c09f2dfa97663a79d5bab`。达到同时打开的会话数量限制后，关闭已完成的 AUDIT 与 INT，随后启动 REVIEW 和 QA。两者均返回 PASS，独立复验得到 `CHECKOUT_TESTS_PASS` 和退出码 0。
+
+原生子会话沿用父会话权限，审计和双签以只读任务书约束，验收时检查了集成提交、文件快照和工作树状态。该路径没有验证脚本给只读角色设置的 `-s read-only` 沙箱。`native-summary.json` 记录会话 ID 与 UTC 时间，`assembly.json` 记录合入提交，`verification.json` 记录最终复验。`observe_team.py --latest` 只读取脚本批次。
+
+21:08 的脚本批次 `20261214-210810-6iiu4xg7` 新建 6 个会话，峰值 5。W1 提前列出尚未创建的 `wiring/`，W2 调用了不存在的 `/bin/sed`，AUDIT 的 `rg --files` 没有匹配项。旧版验收将这些失败全部视为阻断。当前 EXP-02 单独记录符合规则的探查告警，保留正式测试失败阻断。EXP-01 继续按原规则验收。
+
+**21:12 的脚本批次 `20261214-211204-uuh795qz` 完整通过。** 北京时间 21:12:04 至 21:16:43，首尾事件相隔 279.330 秒。9 个不同 ID 与本机 Codex 索引逐一匹配。所有角色均收到 `turn.completed`，进程退出码均为 0，探查告警为 0。
+
+| 复核项 | 实测结果 |
+|---|---|
+| 五路共同活跃 | `events.jsonl` 中最后一条并行 `session_started` 至最早一条并行 `turn_completed`，21:12:41.412 至 21:12:55.946，约 14.534 秒 |
+| 隔离和合入 | W1–W4 各自模块复验通过，四条 `merged` 按 W1 到 W4 排列 |
+| 集成提交 | `7512bb05763a098e3aba6cd0ae8fbb1490a8f2e9` 只新增 `checkout.py` |
+| 终审、测试与复验 | REVIEW 和 QA 均为 `PASS`，问题列表为空。QA 实跑冻结测试，执行器复验 `CHECKOUT_TESTS_PASS`，退出码 0 |
+| 收尾 | 执行器 `RESULT=passed`，观测器 `[结果] passed`，两进程正常退出，批次活跃会话和进程均归零 |
+
+本地编排测试命令如下。
 
 ```bash
 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest discover \
   -s tests -p 'test_*.py' -v
 ```
 
-此版手册位于项目可写目录。Doubao 中的原始 EXP-01 手册超出当前写入权限，没有覆盖；使用本文的 EXP-02 命令验证新的目标。
+Doubao 中的[原始 EXP-01 手册](/Users/leila/Doubao/chats/2026-12-12/new-chat/EXP-01派发实验手册.md)已补充本实验入口，原有的两进程交接实验仍可单独查阅。

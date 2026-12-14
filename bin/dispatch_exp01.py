@@ -40,13 +40,14 @@ def command_failure(event):
     return f"worker command failed exit={item.get('exit_code')}; command={command}; reason={reason}"
 
 
-def inspect_events(path):
+def inspect_events(path, *, read_probe=None):
     """读取 exec JSONL 完成事件；忽略非 JSON 告警，缺完成事件或工具失败则报错。"""
     threads = set()
     completed = False
     commands = 0
     changes = 0
     outputs = []
+    warnings = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if not line.startswith("{"):
             continue
@@ -62,10 +63,14 @@ def inspect_events(path):
             continue
         item = event.get("item", {})
         if item.get("type") == "command_execution":
-            commands += 1
             failure = command_failure(event)
             if failure:
+                if read_probe and read_probe(item):
+                    # 失败的探查只保留诊断，不能充当读取或验收成功的证据。
+                    warnings.append(failure)
+                    continue
                 raise ValueError(failure)
+            commands += 1
             outputs.append(item.get("aggregated_output", ""))
         if item.get("type") == "file_change":
             changes += 1
@@ -78,6 +83,7 @@ def inspect_events(path):
         "command_count": commands,
         "command_outputs": outputs,
         "file_change_count": changes,
+        **({"probe_warnings": warnings} if read_probe else {}),
     }
 
 

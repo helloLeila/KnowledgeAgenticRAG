@@ -5,6 +5,9 @@ import importlib
 import io
 import json
 from pathlib import Path
+import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -83,6 +86,23 @@ class TeamTests(unittest.TestCase):
         self.assertEqual(summary["tasks"]["INT"]["status"], "skipped")
         self.assertFalse((run.path / "INT.jsonl").exists())
 
+    def test_probe_errors_are_logged_separately_from_acceptance(self):
+        """只读探查失败须留下告警，只有后续验收全部通过才允许成功。"""
+        result, _, summary, _, output = self.run_case("probe_errors")
+        self.assertEqual(result, 0, output)
+        for role in ("W1", "W2", "AUDIT"):
+            task = summary["tasks"][role]
+            self.assertEqual(len(task["probe_warnings"]), 1)
+            self.assertNotIn("probe failed", task["command_outputs"])
+            self.assertIn(f"[{role}] 探查告警", output)
+        self.assertEqual(summary["tasks"]["QA"]["verdict"], "PASS")
+
+    def test_probe_exceptions_exclude_mutations_and_tests(self):
+        """探查例外不接纳含写入、替换、未知命令或正式测试的命令行。"""
+        for command in ("ls && python -B verify_checkout.py", "ls > out", "ls $(touch x)",
+                        "sed -i s/a/b/ f", "cat x; false", "rg --pre foo x", "unknown"):
+            self.assertFalse(TEAM.is_read_probe({"command": command, "exit_code": 1}), command)
+
     def test_workers_test_their_modules_before_checkout_exists(self):
         """四路在没有共享入口时实跑各自测试，完整流程仍须经过集成和双签。"""
         result, run, summary, _, output = self.run_case("worker_unit_tests")
@@ -96,6 +116,40 @@ class TeamTests(unittest.TestCase):
             self.assertEqual(task["unit_verification"]["exit_code"], 0)
         self.assertEqual(summary["status"], "passed")
         self.assertEqual(summary["sessions_created"], 9)
+
+    def test_worker_commands_are_literal_shell_lines_with_frozen_tests(self):
+        """从真实 shell 执行四个短命令，确认不需要转写源码且错误实现会被拒绝。"""
+        result, run, summary, _, output = self.run_case()
+        self.assertEqual(result, 0, output)
+        for role in TEAM.WRITERS:
+            directory = Path(summary["tasks"][role]["cwd"])
+            context = json.loads((run.path / f"{role}.context.json").read_text())
+            self.assertEqual(
+                context["test_command"],
+                [sys.executable, "-B", "verify_worker.py", role],
+            )
+            command = shlex.join(context["test_command"])
+            self.assertIn(command, (run.path / f"{role}.prompt.md").read_text())
+            check = subprocess.run(
+                [shutil.which("zsh") or "/bin/sh", "-c", command],
+                cwd=directory, capture_output=True, text=True,
+            )
+            self.assertEqual(check.returncode, 0, check.stderr)
+            self.assertEqual(check.stdout.strip(), f"{role}_UNIT_TESTS_PASS")
+        directory = Path(summary["tasks"]["W2"]["cwd"])
+        (directory / "parts/discount.py").write_text("def discount(subtotal): return 0\n")
+        check = subprocess.run(TEAM.worker_test_command("W2"), cwd=directory, capture_output=True)
+        self.assertNotEqual(check.returncode, 0)
+        self.assertIn(b"expected=1", check.stderr)
+
+    def test_session_titles_identify_the_batch_and_role(self):
+        """九个会话首行都要带同一批次号和独立角色，以便在原生历史中查找。"""
+        result, run, _, _, output = self.run_case()
+        self.assertEqual(result, 0, output)
+        for role in TEAM.TASKS:
+            title = (run.path / f"{role}.prompt.md").read_text().splitlines()[0]
+            self.assertIn(run.path.name, title)
+            self.assertIn(f"Task: {role}", title)
 
     def test_early_integration_test_is_blocked_with_actionable_error(self):
         """CLI 退出零但越阶段测试失败时，保留角色、命令、退出码及异常并阻断总装。"""
