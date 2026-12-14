@@ -118,6 +118,7 @@ def test_weather_query_discards_stale_results(monkeypatch) -> None:
             )
 
     monkeypatch.setenv("BOCHA_API_KEY", "dummy-key")
+    web_search_module.get_settings.cache_clear()
     monkeypatch.setattr(web_search_module, "get_web_search_service", lambda: FakeWebSearchService())
 
     result = asyncio.run(
@@ -149,13 +150,14 @@ def test_weather_query_with_dali_city_name_does_not_require_ip(monkeypatch) -> N
                     WebSearchHit(
                         title="大理天气预报",
                         url="https://weather.example.com/dali",
-                        snippet="2026年05月18日大理天气预报：晴，温度:24/12°C，西风3级。",
+                        snippet=_current_weather_snippet("大理"),
                         site_name="天气网",
                     )
                 ],
             )
 
     monkeypatch.setenv("BOCHA_API_KEY", "dummy-key")
+    web_search_module.get_settings.cache_clear()
     monkeypatch.setattr(web_search_module, "get_web_search_service", lambda: FakeWebSearchService())
 
     result = asyncio.run(
