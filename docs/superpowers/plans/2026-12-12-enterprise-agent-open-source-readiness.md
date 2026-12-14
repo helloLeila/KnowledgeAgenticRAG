@@ -1,12 +1,12 @@
 # 企业 Agent 开源项目成熟度与生产化待办
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **执行说明：** 后续执行本待办时，按任务逐项推进；可使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans` 技能。任务步骤统一使用复选框（`- [ ]`）跟踪。
 
-**Goal:** 把现有企业智能办公助手从早期 MVP 推进为权限边界清晰、质量可复现、运行可恢复、部署可验证的开源 Agent 项目。
+**目标：** 把现有企业智能办公助手从早期 MVP 推进为权限边界清晰、质量可复现、运行可恢复、部署可验证的开源 Agent 项目。
 
-**Architecture:** 保留 Vue 3、FastAPI、LangGraph、PostgreSQL、Milvus 的现有主干，先建立干净测试与评测基线，再收敛文档接入和 ACL，接入可比较的混合检索与答案评测，之后补持久化 Agent、账号会话、运行观测和部署恢复。数据规模、检索效果和生产能力均以实测结果验收；目标值不作为已完成成果。
+**架构：** 保留 Vue 3、FastAPI、LangGraph、PostgreSQL、Milvus 的现有主干，先建立干净测试与评测基线，再收敛文档接入和 ACL，接入可比较的混合检索与答案评测，之后补持久化 Agent、账号会话、运行观测和部署恢复。数据规模、检索效果和生产能力均以实测结果验收；目标值不作为已完成成果。
 
-**Tech Stack:** Python、FastAPI、Vue 3、LangGraph、LangChain、Pydantic、PostgreSQL、Alembic、Milvus、BM25、RRF、reranker、pytest、Locust 或 k6、LangSmith（脱敏后可选）。
+**技术栈：** Python、FastAPI、Vue 3、LangGraph、LangChain、Pydantic、PostgreSQL、Alembic、Milvus、BM25、RRF、reranker、pytest、Locust 或 k6、LangSmith（脱敏后可选）。
 
 ---
 
