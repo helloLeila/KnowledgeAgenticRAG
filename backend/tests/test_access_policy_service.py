@@ -57,6 +57,12 @@ def test_resolve_admin_can_see_all() -> None:
     assert "doc-2" not in policy.can_read_private_doc_ids
 
 
+def test_admin_policy_does_not_allow_unknown_visibility_scopes() -> None:
+    policy = resolve_access_policy(_make_user(role="knowledge_admin"))
+
+    assert 'visibility_scope != "private"' not in policy.milvus_filter
+
+
 def test_resolve_department_filter() -> None:
     user = _make_user(role="employee", department="Finance")
     policy = resolve_access_policy(user)
@@ -119,15 +125,31 @@ def test_chunk_visibility_department_mismatch() -> None:
 
 def test_chunk_visibility_private_admin() -> None:
     user = _make_user(role="knowledge_admin", department="HR")
-    policy = resolve_access_policy(user)
+    policy = resolve_access_policy(
+        user,
+        all_documents=[
+            {"doc_id": "doc-private", "visibility_scope": VisibilityScope.PRIVATE.value},
+        ],
+    )
     assert (
         chunk_should_be_visible(
-            {"visibility_scope": "private", "owner_user_id": "other"},
+            {"doc_id": "doc-private", "visibility_scope": "private", "owner_user_id": "other"},
             policy,
             user,
         )
         is True
     )
+
+
+def test_admin_cannot_read_ungranted_private_document() -> None:
+    user = _make_user(role="knowledge_admin", department="HR")
+    policy = resolve_access_policy(user)
+
+    assert chunk_should_be_visible(
+        {"doc_id": "ungranted", "visibility_scope": "private", "owner_user_id": "other"},
+        policy,
+        user,
+    ) is False
 
 
 def test_chunk_visibility_private_owner() -> None:

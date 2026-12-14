@@ -111,9 +111,6 @@ def resolve_access_policy(
         scope_conditions.append(
             f'(visibility_scope == "{VisibilityScope.PRIVATE.value}" and ({private_expr}))'
         )
-    else:
-        # 没有任何 private 权限时，排除所有 private 文档
-        scope_conditions.append(f'visibility_scope != "{VisibilityScope.PRIVATE.value}"')
 
     scope_filter = " or ".join(scope_conditions)
     filter_parts.append(f"({scope_filter})")
@@ -158,7 +155,7 @@ def chunk_should_be_visible(
     user: CurrentUser,
 ) -> bool:
     """判断单个 chunk 是否对用户可见（用于本地回退路径二次确认）。"""
-    scope = chunk_meta.get("visibility_scope", VisibilityScope.PUBLIC.value)
+    scope = chunk_meta.get("visibility_scope", "")
     if scope == VisibilityScope.PUBLIC.value:
         return True
     if scope == VisibilityScope.DEPARTMENT.value:
@@ -171,8 +168,7 @@ def chunk_should_be_visible(
         doc_projects = set(chunk_meta.get("project_ids", []))
         return bool(user_projects & doc_projects)
     if scope == VisibilityScope.PRIVATE.value:
-        is_admin = user.role in _ADMIN_ROLES
-        if is_admin:
+        if chunk_meta.get("doc_id") in policy.can_read_private_doc_ids:
             return True
         return chunk_meta.get("owner_user_id") == user.user_id
     return False

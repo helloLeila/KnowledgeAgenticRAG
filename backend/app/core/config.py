@@ -282,13 +282,17 @@ class Settings(BaseSettings):
 
     def apply_runtime_env(self) -> None:
         """把 LangSmith 相关配置同步到运行时环境。"""
-        if self.langsmith_tracing_v2:
-            os.environ["LANGCHAIN_TRACING_V2"] = "true"
+        tracing_enabled = "true" if self.langsmith_tracing_v2 else "false"
+        os.environ["LANGSMITH_TRACING"] = tracing_enabled
+        os.environ["LANGCHAIN_TRACING_V2"] = tracing_enabled
         if self.langsmith_api_key:
+            os.environ["LANGSMITH_API_KEY"] = self.langsmith_api_key
             os.environ["LANGCHAIN_API_KEY"] = self.langsmith_api_key
         if self.langsmith_project:
+            os.environ["LANGSMITH_PROJECT"] = self.langsmith_project
             os.environ["LANGCHAIN_PROJECT"] = self.langsmith_project
         if self.langsmith_endpoint:
+            os.environ["LANGSMITH_ENDPOINT"] = self.langsmith_endpoint
             os.environ["LANGCHAIN_ENDPOINT"] = self.langsmith_endpoint
 
 

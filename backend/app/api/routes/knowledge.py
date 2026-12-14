@@ -12,8 +12,16 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from app.api.deps import get_current_user
 from app.chains.rag_chain import run_retrieval_pipeline
 from app.core.security import CurrentUser
-from app.models.knowledge import DeleteKnowledgeResponse, KnowledgeListResponse, KnowledgeUploadResponse
+from app.models.knowledge import (
+    DeleteKnowledgeResponse,
+    DocumentMetadata,
+    DocumentStatus,
+    KnowledgeDocumentItem,
+    KnowledgeListResponse,
+    KnowledgeUploadResponse,
+)
 from app.models.knowledge_retrieval import KnowledgeAnswerPayload
+from app.services.access_policy_service import chunk_should_be_visible, resolve_access_policy
 from app.services.knowledge_service import get_knowledge_service
 
 router = APIRouter(prefix="/knowledge")
@@ -28,6 +36,11 @@ async def upload_document(
     """上传知识文档。"""
     if current_user.role not in {"hr_admin", "knowledge_admin"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号没有上传文档的权限")
+    if current_user.department != department:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="当前账号仅可向所属部门知识库上传文档",
+        )
     content = await file.read()
     result = get_knowledge_service().upload_document(file.filename, content, department)
     return KnowledgeUploadResponse(**result)
@@ -36,9 +49,26 @@ async def upload_document(
 @router.get("/list", response_model=KnowledgeListResponse)
 async def list_documents(current_user: CurrentUser = Depends(get_current_user)) -> KnowledgeListResponse:
     """列出知识库文档。"""
-    _ = current_user
-    items = get_knowledge_service().list_documents()
-    return KnowledgeListResponse(items=items)
+    documents = get_knowledge_service().list_documents()
+    access_policy = resolve_access_policy(current_user, all_documents=documents)
+    visible_items: list[KnowledgeDocumentItem] = []
+    for raw in documents:
+        metadata = DocumentMetadata.model_validate(raw)
+        if metadata.status != DocumentStatus.ACTIVE or not metadata.is_latest:
+            continue
+        if not chunk_should_be_visible(metadata.model_dump(mode="json"), access_policy, current_user):
+            continue
+        visible_items.append(
+            KnowledgeDocumentItem(
+                doc_id=metadata.doc_id,
+                filename=str(raw.get("filename") or metadata.source_file),
+                department=metadata.department,
+                doc_type=metadata.doc_type,
+                upload_time=metadata.upload_time,
+                chunk_count=metadata.chunk_count,
+            )
+        )
+    return KnowledgeListResponse(items=visible_items)
 
 
 @router.post("/search", response_model=KnowledgeAnswerPayload)
@@ -67,5 +97,16 @@ async def delete_document(doc_id: str, current_user: CurrentUser = Depends(get_c
     """删除知识文档。"""
     if current_user.role not in {"hr_admin", "knowledge_admin"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号没有删除文档的权限")
-    deleted = get_knowledge_service().delete_document(doc_id)
+    service = get_knowledge_service()
+    documents = service.list_documents()
+    raw_document = next((item for item in documents if item.get("doc_id") == doc_id), None)
+    if raw_document is not None:
+        metadata = DocumentMetadata.model_validate(raw_document)
+        access_policy = resolve_access_policy(current_user, all_documents=documents)
+        if not chunk_should_be_visible(metadata.model_dump(mode="json"), access_policy, current_user):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="当前账号没有删除该部门文档的权限",
+            )
+    deleted = service.delete_document(doc_id)
     return DeleteKnowledgeResponse(deleted=deleted, doc_id=doc_id)

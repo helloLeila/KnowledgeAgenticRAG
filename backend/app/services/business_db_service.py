@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from functools import lru_cache
 
 from langchain_community.tools.sql_database.tool import QuerySQLDatabaseTool
@@ -11,15 +12,14 @@ from sqlalchemy import Engine, text
 from app.core.config import get_settings
 from app.core.database import build_database_engine, ensure_business_database, ensure_postgres_business_database
 
+logger = logging.getLogger(__name__)
+
 
 class BusinessDatabaseService:
     """封装结构化业务数据库，优先使用 PostgreSQL。"""
 
     def __init__(self) -> None:
         self._settings = get_settings()
-        # 无论最终是否走 PostgreSQL，本地样例库都会先准备好，
-        # 这样当外部数据库不可用时，系统仍然能继续运行。
-        ensure_business_database()
         self._backend, database_url = self._resolve_database_url()
         self._engine = build_database_engine(database_url)
         # SQLDatabase 主要给 LangChain 的 SQL Tool 和 SQL Agent 使用。
@@ -76,10 +76,10 @@ class BusinessDatabaseService:
                 ensure_postgres_business_database()
                 return "postgres", self._settings.postgres_database_url
             except Exception:
-                # auto 模式下，PostgreSQL 不可达时自动回退到 SQLite；
-                # postgres 强制模式下则直接抛错，避免悄悄切换后端。
-                if backend == "postgres":
+                logger.exception("PostgreSQL 业务数据库初始化失败")
+                if backend == "postgres" or self._settings.app_env == "production":
                     raise
+        ensure_business_database()
         return "sqlite", self._settings.business_database_url
 
     def _fetch_one(self, sql: str, params: dict[str, object] | None = None) -> dict[str, object] | None:

@@ -21,6 +21,18 @@ from app.nodes.grader_node import grader_node
 from app.nodes.knowledge_rag_node import knowledge_rag_node
 
 
+def _authenticated_user():
+    from app.core.security import CurrentUser
+
+    return CurrentUser(
+        user_id="test-user",
+        username="test",
+        name="Test User",
+        role="employee",
+        department="HR",
+    )
+
+
 class MockGradeResult:
     """GradeResult 的 mock，用于替代 grading_chain.grade_retrieval 返回值。"""
 
@@ -33,9 +45,38 @@ class MockGradeResult:
 class TestKnowledgeRagNode:
     """测试知识检索节点适配新 payload。"""
 
+    def test_passes_authenticated_user_to_retrieval_pipeline(self, monkeypatch) -> None:
+        """LangGraph state 中的 current_user 必须传递给 RAG ACL。"""
+        from app.core.security import CurrentUser
+
+        user = CurrentUser(
+            user_id="test-user",
+            username="test",
+            name="Test User",
+            role="employee",
+            department="HR",
+        )
+        captured: dict[str, object] = {}
+
+        async def mock_pipeline(query: str, *, user: CurrentUser) -> KnowledgeAnswerPayload:
+            captured["query"] = query
+            captured["user"] = user
+            return KnowledgeAnswerPayload()
+
+        monkeypatch.setattr("app.nodes.knowledge_rag_node.run_retrieval_pipeline", mock_pipeline)
+
+        asyncio.run(knowledge_rag_node({"query": "年假怎么休", "current_user": user}))
+
+        assert captured == {"query": "年假怎么休", "user": user}
+
+    def test_rejects_missing_authenticated_user(self) -> None:
+        """缺少身份时不能以开放策略继续检索。"""
+        with pytest.raises(PermissionError, match="需要有效的登录用户身份"):
+            asyncio.run(knowledge_rag_node({"query": "年假怎么休"}))
+
     def test_returns_new_payload_fields(self) -> None:
         """knowledge_rag_node 必须返回 citations 与 retrieval_debug。"""
-        state = {"query": "测试查询"}
+        state = {"query": "测试查询", "current_user": _authenticated_user()}
         result = asyncio.run(knowledge_rag_node(state))
         assert "citations" in result
         assert "retrieval_debug" in result
@@ -44,7 +85,7 @@ class TestKnowledgeRagNode:
 
     def test_returns_legacy_fields(self) -> None:
         """knowledge_rag_node 必须保留 draft_answer / sources / retrieved_docs。"""
-        state = {"query": "测试查询"}
+        state = {"query": "测试查询", "current_user": _authenticated_user()}
         result = asyncio.run(knowledge_rag_node(state))
         assert "draft_answer" in result
         assert "sources" in result
@@ -54,13 +95,13 @@ class TestKnowledgeRagNode:
 
     def test_citations_match_sources_length(self) -> None:
         """citations 与 sources 长度应一致（同源不同格式）。"""
-        state = {"query": "测试查询"}
+        state = {"query": "测试查询", "current_user": _authenticated_user()}
         result = asyncio.run(knowledge_rag_node(state))
         assert len(result["citations"]) == len(result["sources"])
 
     def test_citations_items_are_typed(self) -> None:
         """citations 列表中的元素应为 CitationItem 类型。"""
-        state = {"query": "测试查询"}
+        state = {"query": "测试查询", "current_user": _authenticated_user()}
         result = asyncio.run(knowledge_rag_node(state))
         for c in result["citations"]:
             assert isinstance(c, CitationItem)

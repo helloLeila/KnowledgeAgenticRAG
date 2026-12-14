@@ -192,6 +192,7 @@ class KnowledgeIngestionService:
 
     def __init__(self) -> None:
         self._settings = get_settings()
+        self._parser = DocumentParser()
         self._metadata_path = self._settings.knowledge_metadata_path
         self._metadata_path.parent.mkdir(parents=True, exist_ok=True)
         if not self._metadata_path.exists():

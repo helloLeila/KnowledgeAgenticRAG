@@ -5,6 +5,7 @@
 2. 有 backend/.env 时，它要比外层 shell 环境变量更优先，避免本地开发混乱。
 """
 
+import os
 from app.core.config import BACKEND_ROOT, Settings
 from pathlib import Path
 
@@ -42,3 +43,34 @@ def test_dotenv_should_override_outer_shell_env(tmp_path, monkeypatch) -> None:
 
     assert settings.openai_base_url == "https://file.example.com/v1"
     assert settings.openai_model == "from-file-model"
+
+
+def test_langsmith_settings_export_current_and_legacy_environment_names(monkeypatch) -> None:
+    settings = Settings(
+        _env_file=None,
+        langsmith_tracing_v2=True,
+        langsmith_api_key="test-langsmith-key",
+        langsmith_project="test-project",
+        langsmith_endpoint="https://eu.api.smith.langchain.com",
+    )
+
+    settings.apply_runtime_env()
+
+    assert os.environ["LANGSMITH_TRACING"] == "true"
+    assert os.environ["LANGSMITH_API_KEY"] == "test-langsmith-key"
+    assert os.environ["LANGSMITH_PROJECT"] == "test-project"
+    assert os.environ["LANGSMITH_ENDPOINT"] == "https://eu.api.smith.langchain.com"
+    assert os.environ["LANGCHAIN_TRACING_V2"] == "true"
+    assert os.environ["LANGCHAIN_API_KEY"] == "test-langsmith-key"
+    assert os.environ["LANGCHAIN_PROJECT"] == "test-project"
+    assert os.environ["LANGCHAIN_ENDPOINT"] == "https://eu.api.smith.langchain.com"
+
+
+def test_langsmith_disabled_setting_overrides_inherited_tracing(monkeypatch) -> None:
+    monkeypatch.setenv("LANGSMITH_TRACING", "true")
+    monkeypatch.setenv("LANGCHAIN_TRACING_V2", "true")
+
+    Settings(_env_file=None, langsmith_tracing_v2=False).apply_runtime_env()
+
+    assert os.environ["LANGSMITH_TRACING"] == "false"
+    assert os.environ["LANGCHAIN_TRACING_V2"] == "false"

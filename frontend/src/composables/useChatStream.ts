@@ -2,6 +2,11 @@ import { getApiBaseUrl } from "../lib/api";
 import { sessionState } from "../stores/session";
 import type { ChatArtifact, SourceFile } from "../types";
 
+// SSE 协议：事件之间用空行（\n\n）分隔，每行以 "data:" 开头。
+// 后端 app/core/streaming.py 的 iter_sse 就是按这个格式输出紧凑 JSON。
+const SSE_EVENT_DELIMITER = "\n\n";
+const SSE_DATA_PREFIX = "data:";
+
 type StreamHandlers = {
   onToken: (token: string) => void;
   onThinking?: (chunk: string) => void;
@@ -22,104 +27,168 @@ type StreamHandlers = {
   onError: (message: string) => void;
 };
 
+/** openChatStream 的返回句柄。调用方用 close() 主动中止（底层走 AbortController）。 */
+export type ChatStreamHandle = {
+  close: () => void;
+};
+
+type StreamPayload = {
+  type: string;
+  content?: string;
+  files?: SourceFile[];
+  message?: string;
+  artifact?: ChatArtifact;
+  step?: string;
+  label?: string;
+  state?: "running" | "done";
+  detail?: string;
+};
+
+// 把一个已解析的事件分发给对应回调。返回 true 表示流应当结束（done/error）。
+function dispatchEvent(payload: StreamPayload, handlers: StreamHandlers): boolean {
+  switch (payload.type) {
+    case "token":
+      handlers.onToken(payload.content ?? "");
+      return false;
+    case "thinking":
+      handlers.onThinking?.(payload.content ?? "");
+      return false;
+    case "status":
+      // step/label/state 三件套缺字段就忽略，让前端对协议升级保持兼容。
+      if (payload.step && payload.label && payload.state) {
+        handlers.onStatus?.(payload.step, payload.label, payload.state);
+      }
+      return false;
+    case "progress":
+      if (payload.step && payload.detail) {
+        handlers.onProgress?.(payload.step, payload.detail);
+      }
+      return false;
+    case "trace":
+      if (payload.step && payload.label && payload.state) {
+        handlers.onTrace?.(payload.step, payload.label, payload.state, payload.detail ?? "");
+      }
+      return false;
+    case "source":
+      handlers.onSources(payload.files ?? []);
+      return false;
+    case "artifact":
+      if (payload.artifact) {
+        handlers.onArtifact?.(payload.artifact);
+      }
+      return false;
+    case "done":
+      handlers.onDone();
+      return true;
+    case "error":
+      handlers.onError(payload.message ?? "流式请求失败");
+      return true;
+    default:
+      return false;
+  }
+}
+
+// 从缓冲区里拆出所有「完整」的 SSE 事件并解析为 JSON。
+// 最后一段可能是被 chunk 边界截断的半条事件，原样作为 rest 留到下一块再拼。
+// 这是 fetch 读流相比 EventSource 必须自己做的拆包：一条 JSON 可能跨多个 chunk。
+function drainEvents(buffer: string): { payloads: StreamPayload[]; rest: string } {
+  const segments = buffer.split(SSE_EVENT_DELIMITER);
+  const rest = segments.pop() ?? "";
+  const payloads: StreamPayload[] = [];
+  for (const segment of segments) {
+    const line = segment.trim();
+    if (!line.startsWith(SSE_DATA_PREFIX)) {
+      continue;
+    }
+    const json = line.slice(SSE_DATA_PREFIX.length).trim();
+    if (!json) {
+      continue;
+    }
+    try {
+      payloads.push(JSON.parse(json) as StreamPayload);
+    } catch {
+      // \n\n 已标记事件完整，正常不会走到这里；保留 catch 做防御，不让单条坏数据中断整条流。
+    }
+  }
+  return { payloads, rest };
+}
+
 export function openChatStream(
   sessionId: string,
   query: string,
   handlers: StreamHandlers,
-): EventSource {
-  // 浏览器原生 EventSource 不能自定义 Authorization Header，
-  // 所以这里把 access_token 放到查询参数里，由后端专门兼容处理。
-  const params = new URLSearchParams({
-    session_id: sessionId,
-    query,
-    access_token: sessionState.accessToken,
-  });
+): ChatStreamHandle {
+  // AbortController 既用于用户主动中止（close），也用于组件卸载时清理。
+  const controller = new AbortController();
 
-  const eventSource = new EventSource(
-    `${getApiBaseUrl()}/chat/stream?${params.toString()}`,
-  );
-
-  eventSource.onmessage = (event) => {
-    // 后端统一按 { type, ...payload } 的结构推送事件，
-    // 前端根据事件类型把 token、引用来源和结束信号拆开处理。
-    const payload = JSON.parse(event.data) as {
-      type: string;
-      content?: string;
-      files?: SourceFile[];
-      message?: string;
-      artifact?: ChatArtifact;
-      step?: string;
-      label?: string;
-      state?: "running" | "done";
-      detail?: string;
-    };
-
-    if (payload.type === "token") {
-      handlers.onToken(payload.content ?? "");
-      return;
+  const run = async (): Promise<void> => {
+    // 走 POST + Authorization 头：发消息是有副作用的写操作，语义上就该用 POST；
+    // token 放请求头而不是 URL，避免泄露到浏览器历史和服务端访问日志。
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (sessionState.accessToken) {
+      headers.Authorization = `Bearer ${sessionState.accessToken}`;
     }
 
-    if (payload.type === "thinking") {
-      handlers.onThinking?.(payload.content ?? "");
-      return;
-    }
-
-    if (payload.type === "status") {
-      // step/label/state 三件套来自后端 SSEStreamer.push_status。
-      // 缺字段直接忽略，让前端对协议升级保持兼容。
-      if (payload.step && payload.label && payload.state) {
-        handlers.onStatus?.(payload.step, payload.label, payload.state);
+    let response: Response;
+    try {
+      response = await fetch(`${getApiBaseUrl()}/chat/stream`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ session_id: sessionId, query }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      // 用户主动中止不算错误，其余网络异常才上报。
+      if ((error as Error).name !== "AbortError") {
+        handlers.onError("连接中断，请稍后重试。");
       }
       return;
     }
 
-    if (payload.type === "progress") {
-      if (payload.step && payload.detail) {
-        handlers.onProgress?.(payload.step, payload.detail);
+    if (!response.ok || !response.body) {
+      handlers.onError(`请求失败（${response.status}）`);
+      return;
+    }
+
+    const reader = response.body.getReader();
+    // stream:true 让 TextDecoder 跨 chunk 缓存不完整的多字节序列，
+    // 否则一个中文字符（UTF-8 占 3 字节）被切在 chunk 边界上会解码成乱码。
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) {
+          break;
+        }
+        buffer += decoder.decode(value, { stream: true });
+        const { payloads, rest } = drainEvents(buffer);
+        buffer = rest;
+        let finished = false;
+        for (const payload of payloads) {
+          if (dispatchEvent(payload, handlers)) {
+            finished = true;
+            break;
+          }
+        }
+        if (finished) {
+          break;
+        }
       }
-      return;
-    }
-
-    if (payload.type === "trace") {
-      if (payload.step && payload.label && payload.state) {
-        handlers.onTrace?.(
-          payload.step,
-          payload.label,
-          payload.state,
-          payload.detail ?? "",
-        );
+    } catch (error) {
+      if ((error as Error).name !== "AbortError") {
+        handlers.onError("连接中断，请稍后重试。");
       }
-      return;
-    }
-
-    if (payload.type === "source") {
-      handlers.onSources(payload.files ?? []);
-      return;
-    }
-
-    if (payload.type === "artifact") {
-      if (payload.artifact) {
-        handlers.onArtifact?.(payload.artifact);
-      }
-      return;
-    }
-
-    if (payload.type === "done") {
-      handlers.onDone();
-      eventSource.close();
-      return;
-    }
-
-    if (payload.type === "error") {
-      handlers.onError(payload.message ?? "流式请求失败");
-      eventSource.close();
+    } finally {
+      // 无论正常结束、提前 break（done/error）还是被中止，都取消 reader 以关闭连接。
+      await reader.cancel().catch(() => undefined);
     }
   };
 
-  eventSource.onerror = () => {
-    handlers.onError("连接中断，请稍后重试。");
-    eventSource.close();
-  };
+  void run();
 
-  return eventSource;
+  return {
+    close: () => controller.abort(),
+  };
 }

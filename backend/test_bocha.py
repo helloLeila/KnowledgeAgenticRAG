@@ -2,11 +2,14 @@
 
 import asyncio
 import json
+import os
 import httpx
 
 
-async def test_bocha():
-    api_key = "sk-api-key-2026051123323670402"
+async def run_bocha_smoke_test():
+    api_key = os.environ.get("BOCHA_API_KEY", "").strip()
+    if not api_key:
+        raise SystemExit("请先通过 BOCHA_API_KEY 环境变量配置 Bocha API 密钥。")
     url = "https://api.bocha.cn/v1/web-search"
 
     payload = {
@@ -22,7 +25,7 @@ async def test_bocha():
     }
 
     print(f"请求 URL: {url}")
-    print(f"请求头: {headers}")
+    print("请求头: Content-Type=application/json, Authorization=<已隐藏>")
     print(f"请求体: {json.dumps(payload, ensure_ascii=False)}")
     print()
 
@@ -40,4 +43,4 @@ async def test_bocha():
 
 
 if __name__ == "__main__":
-    asyncio.run(test_bocha())
+    asyncio.run(run_bocha_smoke_test())

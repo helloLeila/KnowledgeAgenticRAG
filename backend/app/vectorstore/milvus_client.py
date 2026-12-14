@@ -15,6 +15,10 @@
 dense 主路径、sparse 补充路径、本地词法兜底路径三套链路必须复用同一套 ACL 过滤。
 若 Milvus 服务异常导致回退到本地词法检索，而本地路径未执行等价 ACL，则会造成越权泄露。
 因此 search() 统一接收 AccessPolicy，dense 与本地回退都必须经过同一套过滤逻辑。
+
+文件内函数顺序按真实调用链排列（而非字母序）：
+__init__ → index_documents 及其子步骤 → upscale_for_next_search → search 及其子步骤
+→ 多路径共用的工具方法（ACL/格式化/分词/相似度）→ 模块级单例工厂。
 """
 
 from __future__ import annotations
@@ -60,82 +64,9 @@ class KnowledgeVectorStore:
         self._active_profile = self._default_profile
         self._profile_was_auto_upscaled = False
 
-    def _rrf_merge(
-        self,
-        *result_lists: list[dict[str, Any]],
-        rank_constant: int = 60,
-    ) -> list[dict[str, Any]]:
-        """使用 Reciprocal Rank Fusion 融合多路检索结果。
+    # === （一）索引写入链路：index_documents 及其子步骤 ===
 
-        RRF 公式：对每路结果中的每个候选，按其排名计算倒数得分并累加：
-        score = sum(1 / (rank_constant + rank))
-        其中 rank 从 1 开始，rank_constant 默认 60。
-
-        本函数对应 RAG 流程中 Hybrid Retrieval 阶段的融合层，接收 dense 主路径、
-        sparse 补充路径、本地兜底路径等多路候选列表，输出统一排序后的合并结果。
-
-        参数：
-        - result_lists: 可变数量的候选列表，每个列表内部已按该路径的得分降序排列；
-        - rank_constant: RRF 常数，默认 60。该值越大，排名差异对最终得分的影响越小，
-          融合结果越平滑。
-
-        返回值：
-        按 RRF 得分降序排列的合并候选列表，供下游 rerank 阶段使用。
-        """
-        scores: dict[str, float] = {}
-        docs_by_id: dict[str, dict[str, Any]] = {}
-
-        for results in result_lists:
-            for rank, item in enumerate(results, start=1):
-                cid = item.get("chunk_id", "")
-                if not cid:
-                    continue
-                scores[cid] = scores.get(cid, 0.0) + 1.0 / (rank_constant + rank)
-                docs_by_id[cid] = item
-
-        sorted_ids = sorted(scores, key=scores.get, reverse=True)
-        return [docs_by_id[cid] for cid in sorted_ids]
-
-    def _resolve_top_k(self, profile: str | None, top_k: int | None) -> int:
-        """根据检索档位解析最终的 top_k。
-
-        三档配置：
-        - faq_low_cost: 候选数最少，降低调用开销，适用于高频简单问题；
-        - standard: 默认档位，平衡召回与成本；
-        - high_recall: 候选数最多，提升召回率，适用于复杂查询或首次检索失败后的升档。
-
-        参数：
-        - profile: 检索档位，取自 config.knowledge_retrieval_profile；
-        - top_k: 调用方显式传入的 top_k，优先于 profile 解析。
-
-        返回值：
-        解析后的整数 top_k，供 dense/sparse/lexical 三条路径统一使用。
-        """
-        if top_k is not None:
-            return top_k
-        if profile == "faq_low_cost":
-            return 3
-        if profile == "high_recall":
-            return 20
-        return self._settings.knowledge_top_k
-
-    def upscale_for_next_search(self) -> None:
-        """临时升档到 high_recall，仅对下一次无显式 profile 的 search 生效。
-
-        本方法对应 RAG 流程中的 retrieval profile 升档机制。当 rag_chain 检测到
-        召回不足时，可调用本方法临时扩大候选规模；下一次 search 自动降回默认档位，
-        防止高成本模式粘住整个会话。
-
-        调用方：
-        rag_chain（backend/app/chains/rag_chain.py）在低召回时触发升档。
-
-        注意事项：
-        - 若外部显式传入 profile 参数调用 search()，则不走 auto-upscale 路径；
-        - 升档仅影响下一次 search()，执行完后 _active_profile 自动重置为默认值。
-        """
-        self._active_profile = "high_recall"
-        self._profile_was_auto_upscaled = True
-
+    # 1.1 建立文档索引：①存内存记录 ②持久化本地JSON（兜底源）③写入Milvus向量库（主检索源）
     def index_documents(self, documents: list[Document]) -> None:
         """建立文档索引。
 
@@ -156,6 +87,106 @@ class KnowledgeVectorStore:
         self._persist_local_index(documents)
         self._try_build_milvus_index(documents)
 
+    # 1.2 把 Document 列表写成本地 JSON 文件，作为 Milvus 完全不可用时的最后兜底数据源。
+    def _persist_local_index(self, documents: list[Document]) -> None:
+        """把 Document 列表序列化为本地 JSON 索引文件。
+
+        文件路径由 config.knowledge_index_dir / "local_index.json" 决定。
+        该文件作为 Milvus 完全不可用时的最后兜底数据源，在 _lexical_search 中
+        通过 self._records 内存数据间接使用（index_documents 时同时写入内存与文件）。
+        """
+        payload = [{"page_content": document.page_content, "metadata": document.metadata} for document in documents]
+        index_path = Path(self._settings.knowledge_index_dir) / "local_index.json"
+        index_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    # 1.3 尝试把 documents 写入 Milvus；失败时吞掉异常并把 self._milvus 置空，不中断主流程。
+    def _try_build_milvus_index(self, documents: list[Document]) -> None:
+        """尝试构建 Milvus 向量索引。
+
+        本函数在 index_documents 内部调用，负责把 Document 列表写入 Milvus。
+        使用 langchain_milvus.Milvus 封装类，embedding_function 来自 get_embeddings_model
+        （backend/app/core/llm.py）。
+
+        配置参数：
+        - collection_name: 取自 config.milvus_collection_name；
+        - connection_args: uri 格式，langchain-milvus 自动管理连接；
+        - index_params: COSINE 相似度 + HNSW 图索引（M=16, efConstruction=200）；
+        - search_params: ef=64；
+        - drop_old=False: 不删除已有集合，支持增量写入；
+        - auto_id=True: 自动生成主键；
+        - text_field="content": 存储原始文本的字段名；
+        - metadata_field="metadata": 存储附加 metadata 的字段名；
+
+        异常处理：
+        Milvus 连接或写入失败时不抛异常，self._milvus 置为 None，
+        保证 ingestion 流程不因向量层故障而中断，后续检索自动回退本地词法路径。
+        """
+        embeddings = get_embeddings_model()
+        if embeddings is None or not documents:
+            return
+
+        try:
+            self._milvus = Milvus(
+                embedding_function=embeddings,
+                **self._build_milvus_connection_config(),
+            )
+            self._milvus.add_documents(documents)
+            logger.info("Milvus 索引写入成功：%d 个 chunk，collection=%s", len(documents), self._settings.milvus_collection_name)
+        except Exception as exc:
+            logger.exception("Milvus 索引写入失败：%s", exc)
+            self._milvus = None
+
+    # 1.4 生成连接/初始化 Milvus 客户端所需的配置字典（地址、索引算法、字段名等），供 1.3 调用。
+    def _build_milvus_connection_config(self) -> dict[str, Any]:
+        """生成 langchain-milvus 初始化参数。
+
+        使用 uri 格式连接，langchain-milvus 会自动创建并管理 MilvusClient。
+        不再需要手动调用 pymilvus.connections.connect()，避免连接别名冲突。
+        """
+        return {
+            "collection_name": self._settings.milvus_collection_name,
+            "connection_args": {
+                "uri": f"http://{self._settings.milvus_host}:{self._settings.milvus_port}",
+            },
+            "index_params": {
+                "metric_type": "COSINE",
+                "index_type": "HNSW",
+                "params": {"M": 16, "efConstruction": 200},
+            },
+            "search_params": {
+                "metric_type": "COSINE",
+                "params": {"ef": 64},
+            },
+            "drop_old": False,
+            "auto_id": True,
+            "text_field": "content",
+            "metadata_field": "metadata",
+        }
+
+    # === （二）临时升档：只影响下一次 search 的候选规模 ===
+
+    # 2.1 临时把检索档位调到 high_recall，只生效一次，用于召回不足后的重试。
+    def upscale_for_next_search(self) -> None:
+        """临时升档到 high_recall，仅对下一次无显式 profile 的 search 生效。
+
+        本方法对应 RAG 流程中的 retrieval profile 升档机制。当 rag_chain 检测到
+        召回不足时，可调用本方法临时扩大候选规模；下一次 search 自动降回默认档位，
+        防止高成本模式粘住整个会话。
+
+        调用方：
+        rag_chain（backend/app/chains/rag_chain.py）在低召回时触发升档。
+
+        注意事项：
+        - 若外部显式传入 profile 参数调用 search()，则不走 auto-upscale 路径；
+        - 升档仅影响下一次 search()，执行完后 _active_profile 自动重置为默认值。
+        """
+        self._active_profile = "high_recall"
+        self._profile_was_auto_upscaled = True
+
+    # === （三）检索主链路：search 及其子步骤 ===
+
+    # 3.1 检索入口：①dense语义检索（主）②sparse关键词检索（补充）③两者皆空则本地词法兜底
+    # ④RRF融合dense+sparse ⑤rerank精排输出Top-K；全程经ACL过滤。
     def search(
         self,
         query: str,
@@ -209,7 +240,7 @@ class KnowledgeVectorStore:
         effective_profile = profile if profile is not None else self._active_profile
         top_k = self._resolve_top_k(effective_profile, top_k)
 
-        # 根据 bias_mode 调整 dense / sparse 的候选规模比例
+        # 步骤0：根据 bias_mode 调整 dense / sparse 的候选规模比例
         dense_top_k = top_k
         sparse_top_k = top_k
         if bias_mode == "semantic_bias":
@@ -219,16 +250,20 @@ class KnowledgeVectorStore:
             dense_top_k = max(1, int(top_k * 0.5))
             sparse_top_k = int(top_k * 1.5)
 
+        # 步骤1：dense 主路径——Milvus 向量检索（语义匹配）
         dense_results: list[dict[str, Any]] = []
         if self._milvus is not None:
             try:
                 expression = self._build_milvus_filter(access_policy, history_lookup=history_lookup)
                 docs = self._milvus.max_marginal_relevance_search(query, k=dense_top_k, expr=expression)
                 dense_results = [self._to_search_result(doc, self._lexical_score(query, doc.page_content)) for doc in docs]
+                logger.info("dense 检索命中 %d 条，query=%r，expr=%r", len(dense_results), query, expression)
             except Exception:
-                pass
+                logger.exception("dense 检索异常，query=%r，本次回退 sparse/local", query)
+        else:
+            logger.warning("self._milvus 为 None，跳过 dense 检索，query=%r", query)
 
-        # sparse 补充路径：基于 keywords 做文本匹配，不替换 dense 结果
+        # 步骤2：sparse 补充路径——基于 keywords 做文本匹配，不替换 dense 结果
         sparse_results: list[dict[str, Any]] = []
         if keywords:
             sparse_results = self._sparse_search(
@@ -238,19 +273,45 @@ class KnowledgeVectorStore:
                 top_k=sparse_top_k,
             )
 
-        # 若 dense 无结果且 sparse 无结果，回退到本地词法检索
+        # 步骤3：若 dense 无结果且 sparse 无结果，回退到本地词法检索
         if not dense_results and not sparse_results:
+            logger.warning("dense 与 sparse 均无结果，回退本地词法检索，query=%r", query)
             return self._lexical_search(
                 query, access_policy=access_policy, history_lookup=history_lookup, top_k=top_k
             )
 
-        # 使用 RRF 融合 dense + sparse 结果
+        # 步骤4：用 RRF 融合 dense + sparse 结果
         merged = self._rrf_merge(dense_results, sparse_results, rank_constant=self._settings.knowledge_rrf_rank_constant)
-        # 接入 rerank 精排：把 RRF 融合后的候选交给 RerankService 做二次排序，
+        # 步骤5：接入 rerank 精排——把 RRF 融合后的候选交给 RerankService 做二次排序，
         # 输出相关性最高的 Top-K 供下游生成阶段使用。
         reranked = self._rerank_service.rerank(query, merged, top_k=top_k, profile=effective_profile)
         return reranked
 
+    # 3.2 根据档位（省钱/标准/高召回）解析本次检索要取多少条候选，被 3.1 开头调用。
+    def _resolve_top_k(self, profile: str | None, top_k: int | None) -> int:
+        """根据检索档位解析最终的 top_k。
+
+        三档配置：
+        - faq_low_cost: 候选数最少，降低调用开销，适用于高频简单问题；
+        - standard: 默认档位，平衡召回与成本；
+        - high_recall: 候选数最多，提升召回率，适用于复杂查询或首次检索失败后的升档。
+
+        参数：
+        - profile: 检索档位，取自 config.knowledge_retrieval_profile；
+        - top_k: 调用方显式传入的 top_k，优先于 profile 解析。
+
+        返回值：
+        解析后的整数 top_k，供 dense/sparse/lexical 三条路径统一使用。
+        """
+        if top_k is not None:
+            return top_k
+        if profile == "faq_low_cost":
+            return 3
+        if profile == "high_recall":
+            return 20
+        return self._settings.knowledge_top_k
+
+    # 3.3 根据 access_policy 生成 Milvus 服务端过滤表达式（expr），dense路径（3.1①）的权限落地点。
     def _build_milvus_filter(self, access_policy: AccessPolicy | None, *, history_lookup: bool) -> str | None:
         """构建 Milvus 过滤表达式，供 dense 主路径的 expr 参数使用。
 
@@ -283,145 +344,7 @@ class KnowledgeVectorStore:
 
         return base
 
-    def _try_build_milvus_index(self, documents: list[Document]) -> None:
-        """尝试构建 Milvus 向量索引。
-
-        本函数在 index_documents 内部调用，负责把 Document 列表写入 Milvus。
-        使用 langchain_milvus.Milvus 封装类，embedding_function 来自 get_embeddings_model
-        （backend/app/core/llm.py）。
-
-        配置参数：
-        - collection_name: 取自 config.milvus_collection_name；
-        - connection_args: host/port/secure 取自 config；
-        - index_params: COSINE 相似度 + HNSW 图索引（M=16, efConstruction=200）；
-        - search_params: ef=64；
-        - drop_old=False: 不删除已有集合，支持增量写入；
-        - auto_id=True: 自动生成主键；
-        - text_field="content": 存储原始文本的字段名；
-        - metadata_field="metadata": 存储附加 metadata 的字段名；
-        - partition_key_field="department": 按部门做分区键，提升多租户场景下的检索效率；
-        - num_partitions=4: 分区数量。
-
-        异常处理：
-        Milvus 连接或写入失败时不抛异常，self._milvus 置为 None，
-        保证 ingestion 流程不因向量层故障而中断，后续检索自动回退本地词法路径。
-        """
-        embeddings = get_embeddings_model()
-        if embeddings is None or not documents:
-            return
-
-        try:
-            self._ensure_milvus_orm_connection()
-            self._milvus = Milvus(
-                embedding_function=embeddings,
-                **self._build_milvus_kwargs(),
-            )
-            self._milvus.add_documents(documents)
-        except Exception as exc:
-            logger.exception("Milvus 索引写入失败：%s", exc)
-            self._milvus = None
-
-    def _milvus_connection_alias(self) -> str:
-        """返回当前进程内稳定的 pymilvus ORM 连接别名。"""
-        return f"ruirui-{self._settings.milvus_collection_name}"
-
-    def _ensure_milvus_orm_connection(self) -> None:
-        """注册 pymilvus ORM 连接，兼容 langchain-milvus 内部 Collection 读取。
-
-        langchain-milvus 0.3.x 在创建 collection 时使用 MilvusClient，但读取 schema、
-        建索引和 load 时会回到旧 ORM Collection API。显式注册同名 alias 可以避免
-        Collection(..., using=alias) 报 "should create connection first"。
-        """
-        alias = self._milvus_connection_alias()
-        if connections.has_connection(alias):
-            return
-        connections.connect(
-            alias=alias,
-            host=self._settings.milvus_host,
-            port=str(self._settings.milvus_port),
-            secure=self._settings.milvus_secure,
-        )
-
-    def _build_milvus_kwargs(self) -> dict[str, Any]:
-        """生成 langchain-milvus 初始化参数。
-
-        当前版本的 langchain-milvus 会在 collection schema 中启用 partition key
-        之前把 num_partitions 透传给 Milvus 2.6，导致服务端拒绝创建 collection。
-        因此这里暂不传 partition_key_field/num_partitions，部门隔离继续由 ACL metadata
-        过滤保证；等显式 schema 覆盖完善后再恢复物理分区。
-        """
-        return {
-            "collection_name": self._settings.milvus_collection_name,
-            "connection_args": {
-                "alias": self._milvus_connection_alias(),
-                "host": self._settings.milvus_host,
-                "port": self._settings.milvus_port,
-                "secure": self._settings.milvus_secure,
-            },
-            "index_params": {
-                "metric_type": "COSINE",
-                "index_type": "HNSW",
-                "params": {"M": 16, "efConstruction": 200},
-            },
-            "search_params": {
-                "metric_type": "COSINE",
-                "params": {"ef": 64},
-            },
-            "drop_old": False,
-            "auto_id": True,
-            "text_field": "content",
-            "metadata_field": "metadata",
-        }
-
-    def _lexical_search(
-        self,
-        query: str,
-        *,
-        access_policy: AccessPolicy | None = None,
-        history_lookup: bool = False,
-        top_k: int,
-    ) -> list[dict[str, Any]]:
-        """本地词法回退检索，仅在 Milvus 不可用时执行。
-
-        本函数是 dense 主路径的兜底备份，对应 RAG 流程中的 fallback retrieval。
-        安全上必须与 dense 路径复用完全一致的 ACL 逻辑，否则 Milvus 异常时
-        本地回退会变成越权泄露通道。
-
-        执行流程：
-        1. 遍历 self._records 内存中的全部 chunk；
-        2. 对每个 chunk 调用 _document_passes_acl 进行统一 ACL 过滤，
-           未通过过滤的文档不进入候选集，不参与后续排序；
-        3. 对通过过滤的文档计算 _lexical_score（基于 token 重叠率）；
-        4. 使用 MMR（Maximal Marginal Relevance）在候选中选择 top_k 条结果，
-           lambda_weight=0.65 控制相关性与多样性的权衡。
-
-        返回值：
-        与 search() 同格式的 list[dict]，供下游统一消费。
-        """
-        candidates = []
-        for doc in self._records:
-            if not self._document_passes_acl(doc.metadata, access_policy, history_lookup=history_lookup):
-                continue
-            score = self._lexical_score(query, doc.page_content)
-            if score > 0:
-                candidates.append((doc, score, self._tokenize(doc.page_content)))
-
-        selected: list[tuple[Document, float, set[str]]] = []
-        lambda_weight = 0.65
-        while candidates and len(selected) < top_k:
-            def mmr_value(candidate: tuple[Document, float, set[str]]) -> float:
-                _, relevance, candidate_tokens = candidate
-                diversity_penalty = 0.0
-                if selected:
-                    diversity_penalty = max(self._jaccard(candidate_tokens, item[2]) for item in selected)
-                return lambda_weight * relevance - (1 - lambda_weight) * diversity_penalty
-
-            best = max(candidates, key=mmr_value)
-            selected.append(best)
-            candidates.remove(best)
-
-        return [self._to_search_result(doc, score) for doc, score, _ in selected]
-
+    # 3.4 sparse补充路径（3.1②）：按关键词命中比例给chunk打分，弥补语义检索对罕见词的召回不足。
     def _sparse_search(
         self,
         query: str,
@@ -477,6 +400,96 @@ class KnowledgeVectorStore:
         selected = candidates[:top_k]
         return [self._to_search_result(doc, score) for doc, score in selected]
 
+    # 3.5 本地词法兜底（3.1③）：dense和sparse都无结果时才会被调用，用MMR挑出兼顾相关性与多样性的top_k。
+    def _lexical_search(
+        self,
+        query: str,
+        *,
+        access_policy: AccessPolicy | None = None,
+        history_lookup: bool = False,
+        top_k: int,
+    ) -> list[dict[str, Any]]:
+        """本地词法回退检索，仅在 Milvus 不可用时执行。
+
+        本函数是 dense 主路径的兜底备份，对应 RAG 流程中的 fallback retrieval。
+        安全上必须与 dense 路径复用完全一致的 ACL 逻辑，否则 Milvus 异常时
+        本地回退会变成越权泄露通道。
+
+        执行流程：
+        1. 遍历 self._records 内存中的全部 chunk；
+        2. 对每个 chunk 调用 _document_passes_acl 进行统一 ACL 过滤，
+           未通过过滤的文档不进入候选集，不参与后续排序；
+        3. 对通过过滤的文档计算 _lexical_score（基于 token 重叠率）；
+        4. 使用 MMR（Maximal Marginal Relevance）在候选中选择 top_k 条结果，
+           lambda_weight=0.65 控制相关性与多样性的权衡。
+
+        返回值：
+        与 search() 同格式的 list[dict]，供下游统一消费。
+        """
+        candidates = []
+        for doc in self._records:
+            if not self._document_passes_acl(doc.metadata, access_policy, history_lookup=history_lookup):
+                continue
+            score = self._lexical_score(query, doc.page_content)
+            if score > 0:
+                candidates.append((doc, score, self._tokenize(doc.page_content)))
+
+        selected: list[tuple[Document, float, set[str]]] = []
+        lambda_weight = 0.65
+        while candidates and len(selected) < top_k:
+            def mmr_value(candidate: tuple[Document, float, set[str]]) -> float:
+                _, relevance, candidate_tokens = candidate
+                diversity_penalty = 0.0
+                if selected:
+                    diversity_penalty = max(self._jaccard(candidate_tokens, item[2]) for item in selected)
+                return lambda_weight * relevance - (1 - lambda_weight) * diversity_penalty
+
+            best = max(candidates, key=mmr_value)
+            selected.append(best)
+            candidates.remove(best)
+
+        return [self._to_search_result(doc, score) for doc, score, _ in selected]
+
+    # 3.6 用RRF算法把dense和sparse两路排名合并成一份统一排序（3.1④），供下游rerank消费。
+    def _rrf_merge(
+        self,
+        *result_lists: list[dict[str, Any]],
+        rank_constant: int = 60,
+    ) -> list[dict[str, Any]]:
+        """使用 Reciprocal Rank Fusion 融合多路检索结果。
+
+        RRF 公式：对每路结果中的每个候选，按其排名计算倒数得分并累加：
+        score = sum(1 / (rank_constant + rank))
+        其中 rank 从 1 开始，rank_constant 默认 60。
+
+        本函数对应 RAG 流程中 Hybrid Retrieval 阶段的融合层，接收 dense 主路径、
+        sparse 补充路径、本地兜底路径等多路候选列表，输出统一排序后的合并结果。
+
+        参数：
+        - result_lists: 可变数量的候选列表，每个列表内部已按该路径的得分降序排列；
+        - rank_constant: RRF 常数，默认 60。该值越大，排名差异对最终得分的影响越小，
+          融合结果越平滑。
+
+        返回值：
+        按 RRF 得分降序排列的合并候选列表，供下游 rerank 阶段使用。
+        """
+        scores: dict[str, float] = {}
+        docs_by_id: dict[str, dict[str, Any]] = {}
+
+        for results in result_lists:
+            for rank, item in enumerate(results, start=1):
+                cid = item.get("chunk_id", "")
+                if not cid:
+                    continue
+                scores[cid] = scores.get(cid, 0.0) + 1.0 / (rank_constant + rank)
+                docs_by_id[cid] = item
+
+        sorted_ids = sorted(scores, key=scores.get, reverse=True)
+        return [docs_by_id[cid] for cid in sorted_ids]
+
+    # === （四）多路径共用的工具方法：ACL判定 / 格式化 / 分词 / 相似度 ===
+
+    # 4.1 权限判定：按状态→版本→可见范围依次检查，dense和本地回退必须共用这一套逻辑。
     def _document_passes_acl(
         self,
         metadata: dict[str, Any],
@@ -521,7 +534,7 @@ class KnowledgeVectorStore:
         if access_policy is None:
             return True
 
-        scope = metadata.get("visibility_scope", VisibilityScope.PUBLIC.value)
+        scope = metadata.get("visibility_scope", "")
         if scope == VisibilityScope.PUBLIC.value:
             return True
         if scope == VisibilityScope.DEPARTMENT.value:
@@ -533,8 +546,9 @@ class KnowledgeVectorStore:
             if metadata.get("doc_id") in access_policy.can_read_private_doc_ids:
                 return True
             return metadata.get("owner_user_id") == access_policy.user_id
-        return True
+        return False
 
+    # 4.2 把Document转成统一的检索结果字典，是search/_lexical_search共用的输出格式契约。
     def _to_search_result(self, doc: Document, score: float) -> dict[str, Any]:
         """把 Document 转换为统一检索结果格式。
 
@@ -584,6 +598,7 @@ class KnowledgeVectorStore:
             "token_count": int(doc.metadata.get("token_count", 0)),
         }
 
+    # 4.3 算query和content的token重叠度，是本地词法路径（非Milvus）的打分依据。
     def _lexical_score(self, query: str, content: str) -> float:
         """计算查询与内容的词法重叠得分。
 
@@ -598,17 +613,7 @@ class KnowledgeVectorStore:
             return 0.0
         return len(overlap) / math.sqrt(max(len(query_tokens), 1) * max(len(content_tokens), 1))
 
-    def _persist_local_index(self, documents: list[Document]) -> None:
-        """把 Document 列表序列化为本地 JSON 索引文件。
-
-        文件路径由 config.knowledge_index_dir / "local_index.json" 决定。
-        该文件作为 Milvus 完全不可用时的最后兜底数据源，在 _lexical_search 中
-        通过 self._records 内存数据间接使用（index_documents 时同时写入内存与文件）。
-        """
-        payload = [{"page_content": document.page_content, "metadata": document.metadata} for document in documents]
-        index_path = Path(self._settings.knowledge_index_dir) / "local_index.json"
-        index_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-
+    # 4.4 轻量分词：中文按单字拆，英文/数字按整词保留，供词法打分（4.3）和MMR去重（4.5）共用。
     def _tokenize(self, text: str) -> set[str]:
         """基于正则的轻量分词，提取中文汉字、英文字母与数字序列。
 
@@ -628,6 +633,7 @@ class KnowledgeVectorStore:
                 tokens.append(token.lower())
         return set(tokens)
 
+    # 4.5 算两个token集合的Jaccard相似度，MMR用它判断"新候选和已选结果是否太像"。
     @staticmethod
     def _jaccard(left: set[str], right: set[str]) -> float:
         """计算两个 token 集合的 Jaccard 相似度，用于 MMR 多样性惩罚。"""
@@ -637,6 +643,7 @@ class KnowledgeVectorStore:
         return len(left.intersection(right)) / len(union)
 
 
+# 返回全局单例，保证同一进程内索引写入与检索共用同一份内存records与Milvus连接。
 @lru_cache
 def get_knowledge_vectorstore() -> KnowledgeVectorStore:
     """返回全局单例 KnowledgeVectorStore 实例。

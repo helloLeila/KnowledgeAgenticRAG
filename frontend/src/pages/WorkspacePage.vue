@@ -15,7 +15,7 @@ import { clearSession } from "../stores/session";
 import AppSidebar from "../components/AppSidebar.vue";
 import ChatMessageBubble from "../components/ChatMessageBubble.vue";
 import QuickActionCards from "../components/QuickActionCards.vue";
-import { openChatStream } from "../composables/useChatStream";
+import { openChatStream, type ChatStreamHandle } from "../composables/useChatStream";
 import { requestJson } from "../lib/api";
 import { sessionState } from "../stores/session";
 import type {
@@ -62,7 +62,7 @@ const composer = ref("");
 const streaming = ref(false);
 const errorMessage = ref("");
 const scrollAreaRef = ref<HTMLDivElement | null>(null);
-let streamHandle: EventSource | null = null;
+let streamHandle: ChatStreamHandle | null = null;
 let scrollTimer: number | null = null;
 
 const HEARTBEAT_DETAILS = [
