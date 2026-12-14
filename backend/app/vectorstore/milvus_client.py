@@ -652,6 +652,3 @@ def get_knowledge_vectorstore() -> KnowledgeVectorStore:
     保证同一进程内索引与检索共用同一份内存 records 与 Milvus 连接。
     """
     return KnowledgeVectorStore()
-
-
-

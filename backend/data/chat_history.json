@@ -3,7 +3,7 @@
     "session-test-002": {
       "session_id": "session-test-002",
       "title": "帮我查看我的年假",
-      "updated_at": "2026-12-10T10:22:32.882684",
+      "updated_at": "2026-12-14T12:48:25.281837",
       "turns": [
         {
           "role": "user",
@@ -1348,13 +1348,83 @@
           "created_at": "2026-12-10 10:22:32",
           "sources": [],
           "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "帮我查看我的剩余年假",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "李伟，剩余年假 7 天。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "帮我查看我的剩余年假",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "李伟，剩余年假 7 天。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "帮我查看我的剩余年假",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "李伟，剩余年假 7 天。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "帮我查看我的剩余年假",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "李伟，剩余年假 7 天。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "帮我查看我的剩余年假",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "李伟，剩余年假 7 天。",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
         }
       ]
     },
     "session-test-001": {
       "session_id": "session-test-001",
       "title": "请查询我这个月的薪酬总包",
-      "updated_at": "2026-12-10T10:22:32.839257",
+      "updated_at": "2026-12-14T12:48:25.236764",
       "turns": [
         {
           "role": "user",
@@ -1889,6 +1959,76 @@
           "created_at": "2026-12-10 10:22:32",
           "sources": [],
           "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "请查询我这个月的薪酬总包",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "请查询我这个月的薪酬总包",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "请查询我这个月的薪酬总包",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "请查询我这个月的薪酬总包",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "请查询我这个月的薪酬总包",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你最近一期（2026-04）的薪酬信息：总包 23200 元，基本工资 受限，奖金 受限，津贴 受限，个税 受限，社保 受限。",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
         }
       ]
     },
@@ -1908,7 +2048,7 @@
     "session-test-hello": {
       "session_id": "session-test-hello",
       "title": "你好",
-      "updated_at": "2026-12-10T10:22:32.915950",
+      "updated_at": "2026-12-14T12:48:25.318675",
       "turns": [
         {
           "role": "user",
@@ -2135,6 +2275,76 @@
           "role": "assistant",
           "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
           "created_at": "2026-12-10 10:22:32",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:48:25",
           "sources": [],
           "artifacts": []
         }
@@ -3262,7 +3472,7 @@
     "session-test-weather": {
       "session_id": "session-test-weather",
       "title": "天气",
-      "updated_at": "2026-12-10T10:22:32.951133",
+      "updated_at": "2026-12-14T12:48:25.363189",
       "turns": [
         {
           "role": "user",
@@ -3863,13 +4073,293 @@
               }
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级。来源：天气网。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级。来源：天气网。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级。来源：天气网。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级。来源：天气网。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级。来源：天气网。",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c",
+                    "air_quality"
+                  ]
+                }
+              }
+            }
+          ]
         }
       ]
     },
     "session-test-weather-artifact": {
       "session_id": "session-test-weather-artifact",
       "title": "天气",
-      "updated_at": "2026-12-10T10:22:32.985005",
+      "updated_at": "2026-12-14T12:48:25.401859",
       "turns": [
         {
           "role": "user",
@@ -4365,13 +4855,288 @@
               }
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
         }
       ]
     },
     "session-test-date": {
       "session_id": "session-test-date",
       "title": "今天几号",
-      "updated_at": "2026-12-10T10:22:33.019646",
+      "updated_at": "2026-12-14T12:48:25.438282",
       "turns": [
         {
           "role": "user",
@@ -4593,6 +5358,131 @@
                 "title": "今天",
                 "date_text": "2026年12月10日",
                 "weekday_label": "星期四",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
                 "timezone": "Asia/Shanghai"
               }
             }
@@ -4603,7 +5493,7 @@
     "session-test-date-artifact": {
       "session_id": "session-test-date-artifact",
       "title": "今天几号",
-      "updated_at": "2026-12-10T10:22:33.052937",
+      "updated_at": "2026-12-14T12:48:25.473047",
       "turns": [
         {
           "role": "user",
@@ -4829,13 +5719,138 @@
               }
             }
           ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "今天几号",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "今天是2026年12月14日，星期一。",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": [
+            {
+              "kind": "date_card",
+              "version": 1,
+              "data": {
+                "title": "今天",
+                "date_text": "2026年12月14日",
+                "weekday_label": "星期一",
+                "timezone": "Asia/Shanghai"
+              }
+            }
+          ]
         }
       ]
     },
     "session-test-weather-leak": {
       "session_id": "session-test-weather-leak",
       "title": "天气",
-      "updated_at": "2026-12-10T10:22:33.110351",
+      "updated_at": "2026-12-14T12:48:25.534044",
       "turns": [
         {
           "role": "user",
@@ -5692,6 +6707,351 @@
           "role": "assistant",
           "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
           "created_at": "2026-12-10 10:22:33",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:40:39",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:40:40",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:40:40",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:43:55",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:44:41",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:45:49",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "user",
+          "content": "天气",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "深圳今天（2026年12月14日，星期一）天气：多云，最低气温 20°C，最高气温 26°C，南风3级，空气质量优。来源：天气网。",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [
+            {
+              "doc_id": "https://weather.example.com/shenzhen",
+              "source_file": "天气网",
+              "page_num": 1,
+              "department": "web",
+              "score": 1.0,
+              "snippet": "2026年12月14日深圳天气预报：多云，温度:26/20°C，南风3级，空气质量优。"
+            }
+          ],
+          "artifacts": [
+            {
+              "kind": "weather_card",
+              "version": 1,
+              "data": {
+                "city": "深圳",
+                "relative_day_label": "今天",
+                "forecast_date": "2026-12-14",
+                "weekday_label": "星期一",
+                "summary": "多云",
+                "current_temp_c": null,
+                "temp_low_c": 20,
+                "temp_high_c": 26,
+                "feels_like_c": null,
+                "wind_text": "南风3级",
+                "air_quality": "优",
+                "humidity": "",
+                "precipitation": "",
+                "uv_index": "",
+                "source_name": "天气网",
+                "source_url": "https://weather.example.com/shenzhen",
+                "forecast_items": [],
+                "completeness": {
+                  "has_current": false,
+                  "has_forecast": true,
+                  "missing_fields": [
+                    "current_temp_c",
+                    "feels_like_c"
+                  ]
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "content": "你好",
+          "created_at": "2026-12-14 12:48:25",
+          "sources": [],
+          "artifacts": []
+        },
+        {
+          "role": "assistant",
+          "content": "你好，我是企业智能办公助手。你可以直接问我制度、薪酬、年假、个人信息、商旅下单，也可以让我帮你写材料。",
+          "created_at": "2026-12-14 12:48:25",
           "sources": [],
           "artifacts": []
         }

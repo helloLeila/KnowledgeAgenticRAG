@@ -57,3 +57,6 @@ backend/data/knowledge_index/
 backend/data/uploads/
 backend/data/*.db
 backend/data/*.json
+
+# 派发实验靶场（用完即弃）
+demo-dispatch/
