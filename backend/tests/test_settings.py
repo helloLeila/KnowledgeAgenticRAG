@@ -9,6 +9,8 @@ import os
 from app.core.config import BACKEND_ROOT, Settings
 from pathlib import Path
 
+import pytest
+
 
 def test_settings_use_expected_defaults(monkeypatch) -> None:
     """默认配置应该匹配本地开发环境约定。"""
@@ -64,6 +66,84 @@ def test_langsmith_settings_export_current_and_legacy_environment_names(monkeypa
     assert os.environ["LANGCHAIN_API_KEY"] == "test-langsmith-key"
     assert os.environ["LANGCHAIN_PROJECT"] == "test-project"
     assert os.environ["LANGCHAIN_ENDPOINT"] == "https://eu.api.smith.langchain.com"
+
+
+def test_langsmith_agent_routing_sets_agent_destination_only(monkeypatch) -> None:
+    for name in (
+        "LANGSMITH_AGENT_ID",
+        "LANGSMITH_AGENT_ENVIRONMENT",
+        "LANGSMITH_PROJECT",
+        "LANGCHAIN_PROJECT",
+        "LANGCHAIN_SESSION",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    settings = Settings(
+        _env_file=None,
+        langsmith_tracing_v2=True,
+        langsmith_api_key="test-key",
+        langsmith_project="legacy-project",
+        langsmith_endpoint="https://api.smith.langchain.com",
+        langsmith_agent_id="tongtong",
+        langsmith_agent_environment="local",
+    )
+
+    settings.apply_runtime_env()
+
+    assert os.environ["LANGSMITH_AGENT_ID"] == "tongtong"
+    assert os.environ["LANGSMITH_AGENT_ENVIRONMENT"] == "local"
+    assert os.environ["LANGSMITH_ENDPOINT"] == "https://api.smith.langchain.com"
+    assert os.environ["LANGCHAIN_ENDPOINT"] == "https://api.smith.langchain.com"
+    assert os.environ["LANGSMITH_TRACING"] == "true"
+    assert os.environ["LANGCHAIN_TRACING_V2"] == "true"
+    assert os.environ["LANGSMITH_API_KEY"] == "test-key"
+    assert os.environ["LANGCHAIN_API_KEY"] == "test-key"
+    assert "LANGSMITH_PROJECT" not in os.environ
+    assert "LANGCHAIN_PROJECT" not in os.environ
+    assert "LANGCHAIN_SESSION" not in os.environ
+
+
+def test_langsmith_project_routing_clears_stale_agent_destination(monkeypatch) -> None:
+    monkeypatch.setenv("LANGSMITH_AGENT_ID", "stale-agent")
+    monkeypatch.setenv("LANGSMITH_AGENT_ENVIRONMENT", "stale-environment")
+    monkeypatch.setenv("LANGCHAIN_SESSION", "existing-session")
+
+    Settings(
+        _env_file=None,
+        langsmith_project="legacy-project",
+        langsmith_agent_id="",
+        langsmith_agent_environment="",
+    ).apply_runtime_env()
+
+    assert "LANGSMITH_AGENT_ID" not in os.environ
+    assert "LANGSMITH_AGENT_ENVIRONMENT" not in os.environ
+    assert os.environ["LANGSMITH_PROJECT"] == "legacy-project"
+    assert os.environ["LANGCHAIN_PROJECT"] == "legacy-project"
+    assert os.environ["LANGCHAIN_SESSION"] == "existing-session"
+
+
+@pytest.mark.parametrize(
+    ("langsmith_agent_id", "langsmith_agent_environment"),
+    [("tongtong", ""), ("", "local")],
+)
+def test_langsmith_agent_destination_requires_id_and_environment_together(
+    langsmith_agent_id: str,
+    langsmith_agent_environment: str,
+    monkeypatch,
+) -> None:
+    monkeypatch.delenv("LANGSMITH_AGENT_ID", raising=False)
+    monkeypatch.delenv("LANGSMITH_AGENT_ENVIRONMENT", raising=False)
+
+    settings = Settings(
+        _env_file=None,
+        langsmith_agent_id=langsmith_agent_id,
+        langsmith_agent_environment=langsmith_agent_environment,
+    )
+
+    with pytest.raises(
+        ValueError, match="Agent ID and environment must be set together"
+    ):
+        settings.apply_runtime_env()
 
 
 def test_langsmith_disabled_setting_overrides_inherited_tracing(monkeypatch) -> None:
