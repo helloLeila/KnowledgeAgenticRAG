@@ -69,7 +69,7 @@ npx skills add langchain-ai/langchain-skills --skill langchain-agent-tracing --g
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py -q
+cd backend && TONGTONG_TESTING=1 ../../../.venv/bin/python -m pytest tests/test_settings.py -q
 ```
 
 预期：Agent 字段尚不存在导致测试失败；确认失败来自待实现配置，而不是导入或测试环境问题。
@@ -78,11 +78,15 @@ cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py -q
 
 新建测试 Settings 时不设置 Agent ID 与环境，并预置旧 Agent destination 变量为旧值。调用 `apply_runtime_env()` 后断言 Agent destination 变量已清除，`LANGSMITH_PROJECT` 与 `LANGCHAIN_PROJECT` 仍映射为当前 `langsmith_project`。不要求兼容模式清理 `LANGCHAIN_SESSION`；仅在 Agent destination 模式下清理它。
 
-- [ ] **步骤 4：运行兼容测试确认当前预期行为**
+- [ ] **步骤 4：为不完整 Agent destination 写失败测试**
+
+构造只提供 `langsmith_agent_id="tongtong"` 而没有 `langsmith_agent_environment` 的 Settings，断言调用 `apply_runtime_env()` 抛出 `ValueError`，错误消息指出 Agent ID 和 environment 必须同时设置。另一个对称用例只提供 environment，断言同样明确失败。
+
+- [ ] **步骤 5：运行配置测试确认新行为先失败**
 
 运行同一 `pytest tests/test_settings.py -q` 命令。预期：新 Agent 路由测试失败，旧 Project 路由测试通过。
 
-- [ ] **步骤 5：实现 Agent 路由配置**
+- [ ] **步骤 6：实现 Agent 路由配置**
 
 在 `Settings` 中新增：
 
@@ -95,16 +99,16 @@ langsmith_agent_environment: str = ""
 
 1. Agent ID 和 environment 都非空时，设置 `LANGSMITH_AGENT_ID`、`LANGSMITH_AGENT_ENVIRONMENT`，删除 `LANGSMITH_PROJECT`、`LANGCHAIN_PROJECT`、`LANGCHAIN_SESSION`。
 2. Agent ID 和 environment 均未配置时，删除进程中继承来的 Agent destination 变量；如有 `langsmith_project`，继续设置当前/兼容项目名变量。
-3. 只提供 Agent ID 或只提供 environment 时显式报配置错误，不静默退回 Project destination。
+3. 只提供 Agent ID 或只提供 environment 时显式报配置错误，不静默退回 Project destination；用 `ValueError` 说明两个设置必须同时提供。
 4. tracing 开关仍显式写 `LANGSMITH_TRACING` 和 `LANGCHAIN_TRACING_V2`，默认 false；API Key 只在非空时设置，绝不记录日志。
 5. Endpoint 设置 `LANGSMITH_ENDPOINT` 和兼容的 `LANGCHAIN_ENDPOINT`。
 
-- [ ] **步骤 6：运行配置测试**
+- [ ] **步骤 7：运行配置测试**
 
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py -q
+cd backend && TONGTONG_TESTING=1 ../../../.venv/bin/python -m pytest tests/test_settings.py -q
 ```
 
 预期：所有配置测试通过，包括原有 tracing true/false 行为和新 destination 行为。
@@ -130,7 +134,7 @@ metadata 的命名和值必须与官方 skill 和 LangSmith 当前 thread groupi
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_chat_service.py -q
+cd backend && TONGTONG_TESTING=1 ../../../.venv/bin/python -m pytest tests/test_chat_service.py -q
 ```
 
 预期：失败仅因为 invocation config 尚无 trace metadata。
@@ -159,7 +163,7 @@ cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_chat_service.py -q
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_chat_service.py -q
+cd backend && TONGTONG_TESTING=1 ../../../.venv/bin/python -m pytest tests/test_chat_service.py -q
 ```
 
 预期：测试通过，且 SSE、history 和 LangGraph checkpoint 行为不变。
@@ -246,10 +250,12 @@ git status --short -- backend/.env
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_chat_stream_api.py -q
+cd backend && TONGTONG_TESTING=1 ../../../.venv/bin/python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_chat_stream_api.py -q
 ```
 
 预期：目标测试全部通过；`test_chat_stream_api.py` 覆盖现有 SSE 聊天 API 集成行为。
+
+测试聊天 API 可能会写入 `backend/data/chat_history.json`。所有命令只在隔离 worktree 运行；测试前确认其状态干净，测试后核对 diff，并只在确认变化由该测试生成后恢复该单一文件。
 
 - [ ] **步骤 5：执行端到端安全验证**
 
@@ -283,7 +289,7 @@ git status --short
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_chat_stream_api.py -q
+cd backend && TONGTONG_TESTING=1 ../../../.venv/bin/python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_chat_stream_api.py -q
 ```
 
 预期：全部通过；根据真实输出报告通过数量。
