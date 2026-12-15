@@ -107,7 +107,10 @@ class ChatService:
                     current_user=current_user,
                     client_ip=client_ip,
                 ),
-                {"configurable": {"thread_id": session_id}},
+                {
+                    "configurable": {"thread_id": session_id},
+                    "metadata": {"thread_id": session_id},
+                },
                 context=GraphRuntimeContext(current_user=current_user, streamer=streamer),
             )
             sources = state.get("sources", [])
