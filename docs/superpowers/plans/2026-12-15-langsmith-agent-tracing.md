@@ -246,10 +246,10 @@ git status --short -- backend/.env
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_office_assistant_graph.py -q
+cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_chat_stream_api.py -q
 ```
 
-预期：目标测试全部通过。若测试文件/测试名因现有项目结构而异，先核实实际测试入口再用等价命令。
+预期：目标测试全部通过；`test_chat_stream_api.py` 覆盖现有 SSE 聊天 API 集成行为。
 
 - [ ] **步骤 5：执行端到端安全验证**
 
@@ -283,7 +283,7 @@ git status --short
 运行：
 
 ```bash
-cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_office_assistant_graph.py -q
+cd backend && TONGTONG_TESTING=1 python -m pytest tests/test_settings.py tests/test_chat_service.py tests/test_chat_stream_api.py -q
 ```
 
 预期：全部通过；根据真实输出报告通过数量。
