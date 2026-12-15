@@ -16,6 +16,7 @@ frontend/dist/
 .ruff_cache/
 htmlcov/
 .coverage
+.worktrees/
 
 # 本地环境变量与历史备份
 .env
