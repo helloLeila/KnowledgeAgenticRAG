@@ -16,7 +16,7 @@
 
 ## 文章结构
 
-标题方向：**从看见回答到看见过程：一次 LangSmith 接入实录**。
+标题：**LangSmith 接入实录：让 LangGraph Agent 的运行链路可观测，附配置与排坑**。
 
 1. 开场：回答已经返回，为什么还需要追踪？读者背景、目标和本文边界。
 2. 先拆掉一个误会：Trace 不是 Swagger/Postman；它展示的是 Agent 实际运行过程。解释 LangGraph 自动追踪及不额外套 wrapper 的原因。
