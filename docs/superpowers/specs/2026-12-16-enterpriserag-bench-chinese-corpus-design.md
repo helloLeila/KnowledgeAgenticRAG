@@ -93,7 +93,7 @@ EnterpriseRAG-Bench 模拟单一公司 Redwood Inference，官方 Hugging Face �
 | 数字/日期近重复 | 40 篇 | `dataset_noise_document=true`、`noise_type=near_duplicate`，并关联原文 ID |
 | 已过期但未归档 | 20 篇 | `dataset_noise_document=true`、`noise_type=expired_unarchived` |
 
-固定枚举为：`authority_level` 使用 `corporate_policy`、`department_policy`、`approved_procedure`、`project_reference`、`draft`、`communication`、`noise`；`applicability_scope` 使用 `company`、`department`、`project`、`individual`；`conflict_type` 使用 `same_level`、`scope_override`。`noise_type` 只允许 `misfiled`、`near_duplicate`、`expired_unarchived`。`scope_id` 填对应部门、项目或用户 ID，不适用时为空。
+固定枚举为：`authority_level` 使用 `official_policy`、`approved_procedure`、`approved_record`、`informal_record`；`applicability_scope` 使用 `company`、`department`、`project`、`individual`；`conflict_type` 使用 `same_level`、`scope_override`。正式性顺序为 `official_policy > approved_procedure > approved_record > informal_record`；显式 `overrides_doc_ids` 的适用范围覆盖规则优先于单纯等级比较。草稿由 `status` 表达，噪声由 `dataset_noise_document`/`noise_type` 表达，不混入权威等级。`noise_type` 只允许 `misfiled`、`near_duplicate`、`expired_unarchived`。`scope_id` 填对应部门、项目或用户 ID，不适用时为空。
 
 `supersedes` 指向直接前一版，`overrides_doc_ids` 显式声明覆盖目标。`is_latest` 从版本关系、`status` 和有效期派生为“当前 active 且生效的规则版本”，不作为事实源手工填写；新版仍是草稿时，不得使旧版已生效制度失去当前资格。版本链校验必须拒绝环、悬空引用和不合法的多个当前有效终点。
 
