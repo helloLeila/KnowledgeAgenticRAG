@@ -42,10 +42,11 @@ EnterpriseRAG-Bench 模拟单一公司 Redwood Inference，官方 Hugging Face �
 ### 生成阶段
 
 1. 设计并审阅公司简介、组织部门和角色、产品与项目、知识源类型及目录结构。
-2. 生成相互引用的核心正式制度、流程和项目文档，建立稳定事实基线。
-3. 从首批 100 篇中先生成 35 篇试样，每种文档类型至少 5 篇；试样需覆盖至少 2 组版本链和 1 组同级冲突。检查语言、跨文档一致性、ACL 元数据、切分数量和 API 成本。
-4. 用户确认成本与试样质量后，补完首批剩余 65 篇，再按 9 批、每批 100 篇生成，正式语料总量为 10 批 × 100 = 1,000 篇。每批先校验再进入下一批；高量生成可使用 EnterpriseRAG-Bench 的主题脚手架思路，关键制度与跨文档关系由核心文档、显式关系字段和程序校验约束。
-5. 生成后执行重复、缺字段、无效引用、部门归属、编号/金额/日期一致性和文档数量检查。未通过校验的文档不得标为可检索的 active 文档。
+2. 先建立版本化事实账本，包含虚构员工表、部门/角色表、项目表、政策表、编号表和金额/日期表；每项有稳定 `fact_id`、规范值、适用范围/版本和关联文档 ID。事实账本是跨文档一致性的独立对照源。
+3. 生成相互引用的核心正式制度、流程和项目文档。提示词只提供该文档允许使用的账本事实及 `fact_id`；有意构造的版本差异/冲突也必须在账本中分别标出适用文档和预期值。
+4. 从首批 100 篇中先生成 35 篇试样，每种文档类型至少 5 篇；试样需覆盖至少 2 组版本链和 1 组同级冲突。检查语言、跨文档一致性、ACL 元数据、切分数量和 API 成本。
+5. 用户确认成本与试样质量后，补完首批剩余 65 篇，再按 9 批、每批 100 篇生成，正式语料总量为 10 批 × 100 = 1,000 篇。每批先校验再进入下一批；高量生成可使用 EnterpriseRAG-Bench 的主题脚手架思路，关键制度与跨文档关系由核心文档、事实账本、显式关系字段和程序校验约束。
+6. 对每篇生成文档记录引用的 `fact_ids`。校验器按账本逐项核对日期、金额、政策阈值、人员/部门/项目名和业务编号；账本未登记或不适用于该文档的值、漏填/错填值均判为失败，不通过的文档不得标为可检索的 active 文档。另执行重复、缺字段、无效引用和文档数量检查。
 
 ### 文档与 chunk 数量计划
 
@@ -77,7 +78,7 @@ EnterpriseRAG-Bench 模拟单一公司 Redwood Inference，官方 Hugging Face �
 
 测试身份为 8–10 个虚拟用户，至少覆盖普通员工、HR、Finance、IT/Security、行政、3 个项目成员和文档 owner；manifest 固定每个用户的部门、角色、项目组和用户 ID。
 
-当前模型只有 `public/department/project/private` 四种 `VisibilityScope`，ACL resolver 只覆盖部门、项目和 owner/private。实现时扩展为上述规范 scope，并保留旧 `private` 值的兼容迁移；每份文档的 ACL grant 列表明确列出 `allowed_departments`、`allowed_project_ids`、`allowed_roles`、`allowed_user_ids` 和 `owner_user_id`。除 `public` 外按显式 grant 授权，空 grant 不授权，未知主体默认拒绝；管理员访问也必须由明确角色 grant 表达，不隐式绕过 `owner_only`。
+当前模型只有 `public/department/project/private` 四种 `VisibilityScope`，ACL resolver 只覆盖部门、项目和 owner/private。实现时扩展为上述规范 scope，并保留旧 `private` 值的确定性兼容映射：旧 `public` 保持公开；旧 `department` 将原 `department` 值映射到 `allowed_departments`；旧 `project` 将原 `project_ids` 映射到 `allowed_project_ids`；旧 `private` 映射为 `owner_only`，保留原 `owner_user_id`，并把旧 resolver 授予 `_ADMIN_ROLES` 的访问权写成显式 `allowed_roles` grant。旧 department/project 值为空时不补造 grant，继续保持旧 resolver 下不可见的结果。兼容转换必须发生在“缺少 grant 默认拒绝”之前；不从空字段推导额外权限。新语料按显式 grant 授权，未知主体默认拒绝；管理员不隐式绕过新语料的 `owner_only`。
 
 ### 版本、冲突和噪声配额
 
@@ -102,9 +103,9 @@ EnterpriseRAG-Bench 模拟单一公司 Redwood Inference，官方 Hugging Face �
 ### 原始数据
 
 - 中文生成后的原始文档和 manifest 放入独立、版本化目录 `backend/data/seed_docs/enterprise_cn/`。
-- 每篇文档使用稳定 `doc_id`。manifest 至少记录：`doc_id`、文件路径、标题、`department`、`visibility_scope`、`owner_user_id`、`project_ids`、`doc_type`、`source_type`、`status`、`version`、`is_latest`、`effective_at`、`expires_at`、`authority_level`、`applicability_scope` 和内容 checksum。
+- 每篇文档使用稳定 `doc_id`。manifest 至少记录：`doc_id`、文件路径、标题、`department`、`visibility_scope`、`owner_user_id`、`project_ids`、`doc_type`、`source_type`、`status`、`version`、`is_latest`、`effective_at`、`expires_at`、`authority_level`、`applicability_scope`、`fact_ids` 和内容 checksum。
 - manifest 另记录 `allowed_departments`、`allowed_project_ids`、`allowed_roles`、`allowed_user_ids`、`conflict_group_id`、`conflict_type`、`supersedes`、`overrides_doc_ids`、`dataset_noise_document` 和 `noise_type`。
-- 固定的原始文档和 manifest 是可复现的知识源；不把 Milvus 索引或本地回退索引提交到 Git。
+- 版本化事实账本、原始文档和 manifest 是可复现的知识源；不把 Milvus 索引或本地回退索引提交到 Git。
 
 ### 索引与导入
 
@@ -151,6 +152,8 @@ EnterpriseRAG-Bench 模拟单一公司 Redwood Inference，官方 Hugging Face �
 
 ### 权限与冲突
 
+- 对变更前已有 seed 文档和知识索引建立 ACL/retrieval 基线并保存为回归 fixture；迁移后在 Milvus 与本地回退路径分别使用相同用户、查询、索引/向量快照和检索参数，断言 ordered `chunk_id`/`doc_id` 及引用 ID 与基线完全一致。覆盖普通用户、管理员、文档 owner、部门用户和项目成员；旧语义下拒绝访问的用例也必须继续拒绝。任一既有检索结果改变都阻止 ACL 迁移验收，除非另有经过批准的行为变更。
+- 兼容验收确认无 grant 的旧记录已经按旧 `visibility_scope` 与原字段转换；`department`/`project` 的 grant 值与原字段一致，旧 `private` 的 owner 和管理员权限均得到显式表达。旧 seed 不得因新规则“无 grant 默认拒绝”而全部变成不可检索。
 - 建立 60 条手工金标 mini-set，题目覆盖六类验收行为和授权正对照：
 
 | 题型 | 条数 | 期望行为 |
