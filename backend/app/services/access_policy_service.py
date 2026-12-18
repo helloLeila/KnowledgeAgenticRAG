@@ -74,11 +74,15 @@ def resolve_access_policy(
     # 构建 Milvus filter 表达式
     filter_parts: list[str] = []
 
-    # 状态过滤：默认只检索 active
-    filter_parts.append(f'status == "{DocumentStatus.ACTIVE.value}"')
-
-    # 版本过滤：默认只检索最新版本
-    if not history_lookup:
+    # 状态过滤：默认只检索 active；开启 history_lookup 时额外允许 deprecated，
+    # 但绝不放行 sync_pending / parse_failed / index_failed 等未就绪或权限同步中间态文档。
+    if history_lookup:
+        filter_parts.append(
+            f'(status == "{DocumentStatus.ACTIVE.value}" or status == "{DocumentStatus.DEPRECATED.value}")'
+        )
+    else:
+        filter_parts.append(f'status == "{DocumentStatus.ACTIVE.value}"')
+        # 版本过滤：默认只检索最新版本
         filter_parts.append("is_latest == true")
 
     # 可见范围过滤
@@ -155,6 +159,13 @@ def chunk_should_be_visible(
     user: CurrentUser,
 ) -> bool:
     """判断单个 chunk 是否对用户可见（用于本地回退路径二次确认）。"""
+    # 若 chunk 显式携带非 active 状态（如 sync_pending / deprecated / index_failed），默认拒绝可见
+    status = chunk_meta.get("status", DocumentStatus.ACTIVE.value)
+    if status != DocumentStatus.ACTIVE.value:
+        return False
+    if not chunk_meta.get("is_latest", True):
+        return False
+
     scope = chunk_meta.get("visibility_scope", "")
     if scope == VisibilityScope.PUBLIC.value:
         return True

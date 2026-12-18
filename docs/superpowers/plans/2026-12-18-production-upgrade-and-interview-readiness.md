@@ -47,6 +47,17 @@
 | ✅ **已修复** | **知识上传路由未接 `KnowledgeIngestionService` 且全量重建** | `backend/app/api/routes/knowledge.py`<br>`backend/app/services/knowledge_service.py`<br>`backend/app/vectorstore/milvus_client.py` | 上传路由已增加文件名清洗、扩展名白名单与流式体积上限（413 防 OOM），底层统一收口至 `KnowledgeIngestionService`（512/128 + checksum）与按 `doc_id` 的增量 `upsert/remove`。 |
 | ✅ **已修复** | **GET SSE URL 明文暴露 JWT & 账号不可撤销 & Trace 缺 PII 脱敏** | `backend/app/api/deps.py`<br>`backend/app/services/auth_service.py`<br>`backend/app/core/logging.py`<br>`backend/app/core/middleware.py` | 生产环境强制拒绝 URL Query `access_token`；新增 Refresh Token `jti` 单次轮换、`/api/auth/logout` 吊销与禁用账号即时拦截；补齐滑动窗口 RPM 限流（429）与令牌/密钥/身份证/手机号日志脱敏。 |
 
+### 1.4 三轮核心检索与 RAG 引擎深度升级（2026-12-18 Search & RAG Core）
+
+| 状态 | 核心检索 / RAG 缺陷 | 源码位置 | 工程落地方案与实测提升 |
+| :---: | :--- | :--- | :--- |
+| ✅ **已修复** | **稀疏/词法检索非真 BM25（单字去重、无 IDF、无长度归一化）** | `backend/app/vectorstore/milvus_client.py` | 实现带倒排表（Inverted Postings）的内存 `_OkapiBM25Index`（法条复合词 + 中文二元/三元切片 + 英文数字专名，`k1=1.5, b=0.75`）及 OOV 查询信息覆盖度校准（Query-IDF Coord），20 份真实文档 **MRR@5 从 `0.9222` 提升至 `0.9667`**，无答案拒答率 `100%`，千级子块检索延迟 P50 `24.7ms`。 |
+| ✅ **已修复** | **粗排候选池饥饿（仅取 Top-5）+ Dense 余弦分被词法分覆盖 + RRF 分数丢弃** | `backend/app/vectorstore/milvus_client.py` | 落地标准两阶段检索：粗排按档位拉宽至 `12~60` 条（standard 默认 30 条）送入 RRF 与 Reranker；Dense 改用 `similarity_search_with_score` 保留真实余弦相似度分（消除字面零重叠同义句被打 0 分）；`_rrf_merge` 正式写回 `rrf_score` 与归一化多路融合分。 |
+| ✅ **已修复** | **Milvus 单列 JSON 字段表达式不兼容 + `history_lookup` 缺括号破优先级 + `SYNC_PENDING` 泄露** | `backend/app/vectorstore/milvus_client.py`<br>`backend/app/services/access_policy_service.py` | 升级为 `enable_dynamic_field=True` 原生支持顶层标量过滤；历史模式用圆括号包裹 `(is_latest == true or is_latest == false)` 与 `(status == "active" or status == "deprecated")`；所有路径严格拦截 `sync_pending / parse_failed / index_failed`。 |
+| ✅ **已修复** | **单层定长切块腰斩跨块表格（丢表头）且缺 Parent-Child 上下文回填** | `backend/app/services/knowledge_ingestion_service.py`<br>`backend/app/vectorstore/milvus_client.py` | 新增 `_extract_prose_and_table_blocks` + `_split_table_preserving_headers`（每个切分的表格块自动前置完整表头）与 `_ParentChildBuilder` 两级父子分块（~220 tokens 子块高精召回 → 回填 768~1024 tokens 父块全文，并按 `parent_id` 聚合去重）。 |
+| ✅ **已修复** | **Grader 误读 180 字截断摘要/0 分 + 企业内部问题未命中直跳公网搜索泄密** | `backend/app/nodes/grader_node.py`<br>`backend/app/chains/grading_chain.py`<br>`backend/app/nodes/generate_node.py` | `grader_node` 将 `citations` 与 `sources` 对齐透传完整父块正文、真实页码与精排分（评估窗口扩至 1200 字）；新增 `is_internal_enterprise_query` 路由守卫，内部公司/部门制度未命中时阻断 `web_search_node` 并直接受控拒答。 |
+| ✅ **已修复** | **HyDE 为空壳 + 直查接口按 `<3` 条硬砍置信度误杀短制度** | `backend/app/chains/rag_chain.py`<br>`backend/app/services/query_rewrite_service.py` | 落地真 HyDE 二次检索（轻量 Utility LLM 限时生成假设条文 + 离线领域同义扩展兜底 → 二次检索 → RRF 融合并按原 query 重排）；改用「Top-1 精排分 + 条款实质长度」双门控判定置信度。 |
+
 ---
 
 ## 二、分 PR 代码级改造实施方案

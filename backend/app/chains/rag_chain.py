@@ -21,6 +21,7 @@ run_rag_chain 保留旧接口签名与返回格式，作为 knowledge_rag_node �
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 from langchain_core.documents import Document
@@ -30,7 +31,7 @@ from langchain_core.retrievers import BaseRetriever
 from langchain_core.runnables import RunnablePassthrough
 from pydantic import PrivateAttr
 
-from app.core.llm import get_chat_model
+from app.core.llm import get_chat_model, get_utility_chat_model
 from app.core.security import CurrentUser
 from app.models.knowledge_retrieval import (
     CitationItem,
@@ -40,7 +41,11 @@ from app.models.knowledge_retrieval import (
 )
 from app.services.access_policy_service import resolve_access_policy
 from app.services.knowledge_service import get_knowledge_service
-from app.services.query_rewrite_service import QueryRewriteService, is_hyde_eligible
+from app.services.query_rewrite_service import (
+    QueryRewriteService,
+    build_offline_hyde_passage,
+    is_hyde_eligible,
+)
 from app.vectorstore.milvus_client import KnowledgeVectorStore, get_knowledge_vectorstore
 
 
@@ -141,7 +146,7 @@ def _build_citations(candidates: list[dict[str, Any]]) -> list[CitationItem]:
                 chunk_id=str(c.get("chunk_id", "")),
                 source_file=str(c.get("source_file", "")),
                 section_path=str(c.get("section_path", "")),
-                version="",
+                version=str(c.get("version", "")),
                 snippet=str(c.get("snippet", "")),
             )
         )
@@ -178,6 +183,62 @@ def _build_context_chunks(candidates: list[dict[str, Any]]) -> list[str]:
         content = str(c.get("content", c.get("snippet", "")))
         chunks.append(f"{ref} {content}")
     return chunks
+
+
+async def _generate_hyde_passage(query: str, keywords: list[str] | None = None) -> str:
+    """生成 HyDE（Hypothetical Document Embeddings）假设制度片段，用于弥合口语提问与正式条文的语义鸿沟。
+
+    - 在线模式：优先调用轻量级 `get_utility_chat_model` 生成 60~120 字的规范条文式假设段落（严格限时 2.5s，绝不占用主生成模型）；
+    - 离线/超时降级：自动回退到 `build_offline_hyde_passage` 领域专业同义术语扩展。
+    """
+    utility_llm = get_utility_chat_model(temperature=0.1, tags=["hyde_generator"])
+    if utility_llm is not None:
+        try:
+            prompt = ChatPromptTemplate.from_messages(
+                [
+                    (
+                        "system",
+                        "你是企业制度与法规检索扩写器。请针对用户问题写出一段 60~120 字的假设性正式制度或法条原文表述，"
+                        "只输出条文正文，包含核心专业术语，不要寒暄或解释。",
+                    ),
+                    ("human", "{question}"),
+                ]
+            )
+            chain = prompt | utility_llm | StrOutputParser()
+            generated = await asyncio.wait_for(chain.ainvoke({"question": query}), timeout=2.5)
+            cleaned = (generated or "").strip()
+            if cleaned:
+                return cleaned
+        except Exception:
+            pass
+    return build_offline_hyde_passage(query, keywords)
+
+
+def _is_high_confidence_candidates(
+    candidates: list[dict[str, Any]],
+    *,
+    min_count: int = 3,
+    min_top_score: float = 0.28,
+    single_chunk_high_score: float = 0.52,
+    min_substantive_chars: int = 25,
+) -> bool:
+    """基于「Top-1 精排相关性得分 + 条款实质长度」的双门控置信度判定。
+
+    修复原版 `len(candidates) < 3` 硬砍条数的两大缺陷：
+    1. 若某份精准的短制度全篇只有 1~2 个 chunk，但 Top-1 精排分 >= 0.52 且正文具备完整条款长度（>= 25 字），
+       应判定为高置信度，不再误杀拒答；
+    2. 若凑够了 >= 3 条弱相关噪声 chunk，但 Top-1 精排分 < 0.28，必须拦下判定为低置信度。
+    """
+    if not candidates:
+        return False
+    top = candidates[0]
+    top_score = float(top.get("rerank_score", top.get("score", 0.0)) or 0.0)
+    if top_score < min_top_score:
+        return False
+    if len(candidates) >= min_count:
+        return True
+    top_text = str(top.get("content") or top.get("snippet") or "").strip()
+    return top_score >= single_chunk_high_score and len(top_text) >= min_substantive_chars
 
 
 async def run_retrieval_pipeline(
@@ -250,22 +311,36 @@ async def run_retrieval_pipeline(
         candidates = _execute_search(rewrite_result)
         fallback_triggered = "upscale"
 
-    # Fallback 3：HyDE（若命中白名单且仍低召回）
-    # 首版仅实现白名单判定与触发标记，实际假设文档扩写需接入 LLM 生成
-    # 后接二次向量检索，待后续模型能力完备后补齐。
+    # Fallback 3：真 HyDE 二次检索（生成假设条文 / 领域术语扩写 -> 二次检索 -> 与首轮结果 RRF 融合并按原 query 重排）
     if len(candidates) < low_recall_threshold and is_hyde_eligible(query):
+        hyde_passage = await _generate_hyde_passage(query, rewrite_result.keywords)
+        if hyde_passage and hyde_passage.strip() != (rewrite_result.rewritten_query or query).strip():
+            hyde_rewrite = rewrite_service.rewrite(hyde_passage, retry_count=1)
+            hyde_candidates = vs.search(
+                hyde_passage,
+                keywords=hyde_rewrite.keywords or rewrite_result.keywords or None,
+                access_policy=access_policy,
+                history_lookup=history_lookup,
+            )
+            if hyde_candidates:
+                fused_hyde = vs._rrf_merge(candidates, hyde_candidates) if candidates else hyde_candidates
+                reranked_hyde = vs._rerank_service.rerank(query, fused_hyde)
+                candidates = vs._deduplicate_parent_hits(
+                    reranked_hyde,
+                    top_k=vs._resolve_top_k(None, None),
+                )
         fallback_triggered = "hyde"
 
     # 4. Citation 打包
     citations = _build_citations(candidates)
 
-    # 5. Grounded Answer
+    # 5. Grounded Answer（双门控置信度判定：兼顾精准短制度与噪声拦截）
     # 当由 LangGraph knowledge_rag_node 调用时传 generate_answer=False，跳过此处同步非流式主模型生成，
     # 避免一次问答串行触发两次主模型全文生成（检索层 + generate_node 流式层）。
-    low_confidence_threshold = 3
+    high_confidence = _is_high_confidence_candidates(candidates)
     answer = ""
     if generate_answer:
-        if len(candidates) >= low_confidence_threshold:
+        if high_confidence:
             context_chunks = _build_context_chunks(candidates[:5])
             context = "\n\n".join(context_chunks)
 
@@ -277,20 +352,23 @@ async def run_retrieval_pipeline(
                 chain = prompt | llm | StrOutputParser()
                 answer = await chain.ainvoke({"question": query, "context": context})
         elif candidates:
-            # 有候选但不足 3 条，低置信度，返回保守回答
             answer = "找到少量相关内容，但信息不足以给出准确回答，建议联系相关部门确认。"
         else:
-            # 无候选，返回保守回答
             answer = "暂无相关资料，请尝试换一种方式提问。"
 
-    # 6. Debug Trace
+    # 6. Debug Trace（同步挂载向量库最后一次检索的粗排与融合快照）
+    trace_snapshot = getattr(vs, "last_search_trace", {}) or {}
     debug = RetrievalDebugTrace(
         original_query=query,
         rewritten_query=rewrite_result.rewritten_query,
+        acl_filter=str(trace_snapshot.get("acl_filter", access_policy.milvus_filter if access_policy else "")),
         profile="standard",
+        dense_candidates=list(trace_snapshot.get("dense_candidates", []))[:10],
+        sparse_candidates=list(trace_snapshot.get("sparse_candidates", []))[:10],
+        rrf_merged=list(trace_snapshot.get("rrf_merged", []))[:10],
         reranked_top=candidates,
         low_recall=len(candidates) < low_recall_threshold,
-        low_confidence=len(candidates) < low_confidence_threshold,
+        low_confidence=not high_confidence,
         rewrite_retry_count=rewrite_result.retry_count,
         fallback_triggered=fallback_triggered,
         history_lookup=history_lookup,

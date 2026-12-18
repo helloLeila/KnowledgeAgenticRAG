@@ -250,16 +250,22 @@ class QueryRewriteService:
 
         try:
             rewritten = _light_rewrite(original)
+            if retry_count >= 1:
+                rewritten = _expand_domain_synonyms(rewritten)
         except Exception:
             # 改写失败时回退原 query，保证检索链路不中断
             rewritten = original
 
-        # 关键词提取：优先从改写后文本提取，若为空则从原文提取
-        keywords = _extract_keywords(rewritten)
+        # 关键词提取：优先从改写后文本提取（重试时放宽上限至 8 个以容纳同义扩展词），若为空则从原文提取
+        kw_limit = 8 if retry_count >= 1 else 5
+        keywords = _extract_keywords(rewritten, max_keywords=kw_limit)
         if not keywords:
-            keywords = _extract_keywords(original)
+            keywords = _extract_keywords(original, max_keywords=kw_limit)
 
-        strategy = "light_rewrite" if rewritten != original else "no_change"
+        if retry_count >= 1 and rewritten != original:
+            strategy = "synonym_retry_rewrite"
+        else:
+            strategy = "light_rewrite" if rewritten != original else "no_change"
 
         return QueryRewriteResult(
             original_query=original,
@@ -293,6 +299,43 @@ class QueryRewriteService:
         if recall_count < threshold:
             return True
         return False
+
+
+# 口语词汇 -> 法规/企业制度/财报标准术语映射表（用于低召回重试与离线 HyDE 假设条款扩写）
+_DOMAIN_SYNONYM_MAP: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("开除", "辞退", "裁员", "炒鱿鱼", "解雇"), "解除劳动合同 经济补偿 工作年限"),
+    (("薪资", "月薪", "发工资", "底薪", "工钱"), "劳动报酬 工资 薪酬支付"),
+    (("年假", "带薪假"), "带薪年休假 累计工作已满 休假天数"),
+    (("产假", "生孩子假", "生育假"), "女职工 生育 产假 劳动保护"),
+    (("加班费", "加班工资"), "延长工作时间 工资报酬 休息日 法定休假日"),
+    (("试用期", "转正"), "试用期 劳动合同期限 约定"),
+    (("出差", "住酒店", "住宿标准", "机票报销"), "差旅 住宿费 标准 上限 报销规定"),
+    (("营收", "营业收入", "销售额"), "net sales revenue operating results"),
+    (("净利润", "盈利", "利润"), "net income operating income diluted eps"),
+)
+
+
+def _expand_domain_synonyms(query: str) -> str:
+    """在首次召回不足重试时，为口语化查询追加规范法规/企业制度/财报同义词，弥合词汇鸿沟。"""
+    additions: list[str] = []
+    lowered = query.lower()
+    for triggers, expansion in _DOMAIN_SYNONYM_MAP:
+        if any(t in lowered for t in triggers):
+            for term in expansion.split():
+                if term.lower() not in lowered and term not in additions:
+                    additions.append(term)
+    if not additions:
+        return query
+    return f"{query} {' '.join(additions)}"
+
+
+def build_offline_hyde_passage(query: str, keywords: list[str] | None = None) -> str:
+    """当远程 Utility LLM 不可用时，仅使用领域专有同义术语构造干净的扩写检索文本（禁止掺入“规定/制度/说明”等泛化噪声词）。"""
+    expanded = _expand_domain_synonyms(query.strip())
+    extra_kws = [kw for kw in (keywords or []) if kw and kw not in expanded]
+    if extra_kws:
+        return f"{expanded} {' '.join(extra_kws)}".strip()
+    return expanded
 
 
 # HyDE（Hypothetical Document Embedding）白名单：仅特定领域查询允许触发假设文档扩写。

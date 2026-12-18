@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from app.chains.response_chain import stream_final_answer
+from app.nodes.grader_node import is_internal_enterprise_query
 from app.services.time_service import build_date_artifact, get_local_time_context
 
 
@@ -172,6 +173,21 @@ async def generate_node(state: dict, runtime) -> dict:
         answer = state["deny_message"]
         await _push_answer(streamer, answer)
         return {"final_answer": answer}
+
+    # 企业内部制度未命中保护：当 Grader 判定内部知识库无相关依据且已阻断公网搜索回退时，
+    # 直接返回确定性受控拒答，禁止大模型在无内部依据时靠通用记忆编造公司规章。
+    structured_probe = state.get("structured_data") or {}
+    if (
+        state.get("relevant") is False
+        and is_internal_enterprise_query(state)
+        and not structured_probe.get("web_search_result")
+    ):
+        refusal = (
+            "未在您当前权限可见的企业知识库中检索到足以回答该问题的内部制度依据。"
+            "为保护企业内部信息安全，系统未将该问题外发至公网搜索；请确认文档可见权限或联系对应业务部门核实。"
+        )
+        await _push_answer(streamer, refusal)
+        return {"final_answer": refusal}
 
     if state.get("intent") == "clarify":
         candidates = state.get("candidate_intents", [])

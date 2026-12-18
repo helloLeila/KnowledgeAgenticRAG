@@ -236,6 +236,257 @@ def _parse_pdf_file(file_path: Path) -> tuple[list[Any], list[str | None]]:
     return raw_documents, section_paths
 
 
+_MD_PIPE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$")
+_TABULAR_NUM_CELL_RE = re.compile(
+    r"(?:[$¥€£]?\(?\d{1,3}(?:,\d{3})+(?:\.\d+)?\)?%?|\(?\d+\.\d+\)?%|\b20\d{2}\b)"
+)
+
+
+def _is_pipe_table_line(line: str) -> bool:
+    """判断是否为 Markdown 竖线表格行（至少包含两个竖线分隔）。"""
+    stripped = line.strip()
+    if not stripped or "|" not in stripped:
+        return False
+    return stripped.count("|") >= 2
+
+
+def _is_pdf_numeric_table_row(line: str) -> bool:
+    """判断是否为 PDF 财报/统计表中的多列数值行（同一行出现 >= 2 个金额/百分比/年份列）。"""
+    stripped = line.strip()
+    if not stripped or len(stripped) > 180 or stripped.endswith(("。", "；", ".")):
+        return False
+    return len(_TABULAR_NUM_CELL_RE.findall(stripped)) >= 2
+
+
+def _extract_prose_and_table_blocks(text: str) -> list[dict[str, Any]]:
+    """把原始章节/页面文本拆分为顺序排列的「普通散文块（prose）」与「带表头表格块（table）」。
+
+    核心目的：
+    解决传统定长切块（RecursiveCharacterTextSplitter）把跨 512 tokens 的 Markdown 制度表
+    或 PDF 财务报表从中间腰斩、导致后半截 chunk 丢失列名的核心缺陷。
+    """
+    lines = text.splitlines()
+    blocks: list[dict[str, Any]] = []
+    prose_buf: list[str] = []
+    idx = 0
+    n = len(lines)
+
+    def flush_prose() -> None:
+        if prose_buf:
+            joined = "\n".join(prose_buf).strip()
+            if joined:
+                blocks.append({"kind": "prose", "text": joined})
+            prose_buf.clear()
+
+    while idx < n:
+        line = lines[idx]
+
+        # 分支 1：检测连续 Markdown 竖线表格（至少 2 行含竖线）
+        if _is_pipe_table_line(line) and idx + 1 < n and _is_pipe_table_line(lines[idx + 1]):
+            caption = ""
+            if (
+                prose_buf
+                and prose_buf[-1].strip()
+                and len(prose_buf[-1].strip()) <= 80
+                and not prose_buf[-1].strip().endswith(("。", "；"))
+            ):
+                caption = prose_buf.pop().strip()
+            flush_prose()
+
+            tbl_lines: list[str] = []
+            while idx < n and (_is_pipe_table_line(lines[idx]) or not lines[idx].strip()):
+                if not lines[idx].strip():
+                    if idx + 1 >= n or not _is_pipe_table_line(lines[idx + 1]):
+                        break
+                    idx += 1
+                    continue
+                tbl_lines.append(lines[idx].rstrip())
+                idx += 1
+
+            header_lines: list[str] = []
+            if caption:
+                header_lines.append(caption)
+            header_lines.append(tbl_lines[0])
+            data_start = 1
+            if len(tbl_lines) >= 2 and _MD_PIPE_SEP_RE.match(tbl_lines[1]):
+                header_lines.append(tbl_lines[1])
+                data_start = 2
+
+            blocks.append(
+                {
+                    "kind": "table",
+                    "headers": header_lines,
+                    "rows": tbl_lines[data_start:],
+                }
+            )
+            continue
+
+        # 分支 2：检测 PDF 财报多列数值表（连续 >= 3 行含多列金额/百分比）
+        if (
+            _is_pdf_numeric_table_row(line)
+            and idx + 2 < n
+            and _is_pdf_numeric_table_row(lines[idx + 1])
+            and _is_pdf_numeric_table_row(lines[idx + 2])
+        ):
+            back_headers: list[str] = []
+            while prose_buf and len(back_headers) < 2:
+                candidate_hdr = prose_buf[-1].strip()
+                if not candidate_hdr or len(candidate_hdr) > 120 or candidate_hdr.endswith(("。", ".")):
+                    break
+                back_headers.insert(0, prose_buf.pop().strip())
+            flush_prose()
+
+            tbl_rows: list[str] = []
+            while idx < n and (
+                _is_pdf_numeric_table_row(lines[idx])
+                or (
+                    lines[idx].strip()
+                    and len(lines[idx].strip()) <= 60
+                    and idx + 1 < n
+                    and _is_pdf_numeric_table_row(lines[idx + 1])
+                )
+            ):
+                tbl_rows.append(lines[idx].rstrip())
+                idx += 1
+
+            if back_headers:
+                blocks.append({"kind": "table", "headers": back_headers, "rows": tbl_rows})
+            else:
+                blocks.append({"kind": "table", "headers": [tbl_rows[0]], "rows": tbl_rows[1:]})
+            continue
+
+        prose_buf.append(line)
+        idx += 1
+
+    flush_prose()
+    return blocks
+
+
+def _split_table_preserving_headers(
+    headers: list[str],
+    rows: list[str],
+    *,
+    max_tokens: int,
+) -> list[str]:
+    """按 token 上限切分长表格，并在**每一个切分块开头自动注入完整表头**。"""
+    header_block = "\n".join(headers).strip()
+    if not rows:
+        return [header_block] if header_block else []
+
+    full_table = (f"{header_block}\n" if header_block else "") + "\n".join(rows)
+    if count_tokens(full_table) <= max_tokens:
+        return [full_table.strip()]
+
+    header_tokens = count_tokens(header_block) if header_block else 0
+    row_budget = max(max_tokens - header_tokens - 4, 48)
+
+    chunks: list[str] = []
+    current_rows: list[str] = []
+    current_tokens = 0
+
+    for row in rows:
+        row_tok = count_tokens(row)
+        if current_rows and current_tokens + row_tok > row_budget:
+            piece = (f"{header_block}\n" if header_block else "") + "\n".join(current_rows)
+            chunks.append(piece.strip())
+            current_rows = [row]
+            current_tokens = row_tok
+        else:
+            current_rows.append(row)
+            current_tokens += row_tok
+
+    if current_rows:
+        piece = (f"{header_block}\n" if header_block else "") + "\n".join(current_rows)
+        chunks.append(piece.strip())
+
+    return chunks
+
+
+class _ParentChildBuilder:
+    """Parent-Child（Small-to-Big）两级父子分块构建器。
+
+    工作原理：
+    1. 父块层（Parent Block，默认 768~1024 tokens）：
+       保持完整法条（优先按 `\\n第X条` / 双换行切分）或完整带表头表格，用于命中后回填给大模型阅读；
+    2. 子块层（Child Chunk，默认 200~240 tokens，重叠 48 tokens）：
+       从每个父块中切出语义高度聚焦的细粒度检索单元（表格子块同样注入完整表头），
+       用于向量 Embedding 与 Okapi BM25 索引，避免长块语义稀释。
+    """
+
+    SEPARATORS = ["\n\n", "\n第", "\n", "。", "；", "！", "？", ". ", "，", " "]
+
+    @classmethod
+    def build(cls, text: str, *, strategy: ChunkingStrategy) -> list[tuple[int, str, str, bool]]:
+        """返回 `(local_parent_idx, child_text, parent_text, is_table)` 列表。"""
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+        parent_max_tokens = max(strategy.chunk_size, 768)
+        child_max_tokens = min(240, max(160, strategy.chunk_size // 2))
+        child_overlap = min(48, max(24, child_max_tokens // 5))
+
+        parent_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=parent_max_tokens,
+            chunk_overlap=min(96, strategy.chunk_overlap),
+            separators=cls.SEPARATORS,
+            length_function=count_tokens,
+        )
+        child_splitter = RecursiveCharacterTextSplitter(
+            chunk_size=child_max_tokens,
+            chunk_overlap=child_overlap,
+            separators=cls.SEPARATORS,
+            length_function=count_tokens,
+        )
+
+        blocks = _extract_prose_and_table_blocks(text)
+        results: list[tuple[int, str, str, bool]] = []
+        local_parent_idx = 0
+
+        for block in blocks:
+            if block["kind"] == "table":
+                headers: list[str] = block["headers"]
+                rows: list[str] = block["rows"]
+                parent_tables = _split_table_preserving_headers(headers, rows, max_tokens=parent_max_tokens)
+                for p_table in parent_tables:
+                    if not p_table.strip():
+                        continue
+                    local_parent_idx += 1
+                    if count_tokens(p_table) <= child_max_tokens:
+                        results.append((local_parent_idx, p_table, p_table, True))
+                    else:
+                        p_lines = p_table.splitlines()
+                        hdr_cnt = min(len(headers), len(p_lines))
+                        sub_children = _split_table_preserving_headers(
+                            p_lines[:hdr_cnt],
+                            p_lines[hdr_cnt:],
+                            max_tokens=child_max_tokens,
+                        )
+                        for c_table in sub_children:
+                            if c_table.strip():
+                                results.append((local_parent_idx, c_table.strip(), p_table, True))
+            else:
+                prose_text = block["text"]
+                parent_pieces = (
+                    [prose_text]
+                    if count_tokens(prose_text) <= parent_max_tokens
+                    else parent_splitter.split_text(prose_text)
+                )
+                for p_piece in parent_pieces:
+                    p_clean = p_piece.strip()
+                    if not p_clean:
+                        continue
+                    local_parent_idx += 1
+                    if count_tokens(p_clean) <= child_max_tokens:
+                        results.append((local_parent_idx, p_clean, p_clean, False))
+                    else:
+                        child_pieces = child_splitter.split_text(p_clean)
+                        for c_piece in child_pieces:
+                            c_clean = c_piece.strip()
+                            if c_clean:
+                                results.append((local_parent_idx, c_clean, p_clean, False))
+
+        return results
+
+
 # 文档解析
 class DocumentParser:
     """2. 文档解析器，提取文本、真实页码与标题层级。"""
@@ -287,19 +538,21 @@ class DocumentParser:
         version: str = "v1.0",
         is_latest: bool = True,
     ) -> list[Any]:
-        """按策略切分文档并写入完整 chunk 级 metadata（含真实页码、章节路径与 ACL/版本字段）。"""
-        from langchain_core.documents import Document
-        from langchain_text_splitters import RecursiveCharacterTextSplitter
+        """执行 Parent-Child（Small-to-Big）父子切块与跨块表格表头保护，并写入完整 ACL/版本 metadata。
 
-        strategy = chunking_strategy or self._resolver.resolve(doc_type)
-        splitter = RecursiveCharacterTextSplitter(
-            chunk_size=strategy.chunk_size,
-            chunk_overlap=strategy.chunk_overlap,
-            length_function=count_tokens,
-        )
+        每个生成的 `Document`：
+        - `page_content` 为高精检索子块（~200-240 tokens，若为跨块表格则自动前置完整表头行）；
+        - `metadata["parent_id"]` 与 `metadata["parent_content"]` 保存所属完整父块（完整条款或整张表格），
+          在检索命中后由 `KnowledgeVectorStore` 自动回填给 Grader 和生成节点，并按 `parent_id` 去重。
+        """
+        from langchain_core.documents import Document
+
+        strategy = chunking_strategy or self._resolver.resolve(doc_type, file_path.name)
 
         documents: list[Any] = []
         chunk_index = 0
+        global_parent_counter = 0
+
         for doc_idx, raw_doc in enumerate(raw_documents):
             text = (raw_doc.page_content or "").strip()
             if not text:
@@ -312,26 +565,38 @@ class DocumentParser:
                 else ""
             ) or (fallback_section or "")
 
-            split_texts = splitter.split_text(text)
-            for chunk_text in split_texts:
-                chunk_text = chunk_text.strip()
-                if not chunk_text:
+            parent_child_items = _ParentChildBuilder.build(text, strategy=strategy)
+            seen_local_parents: dict[int, str] = {}
+
+            for local_p_idx, child_text, parent_text, is_table in parent_child_items:
+                if not child_text:
                     continue
+                if local_p_idx not in seen_local_parents:
+                    global_parent_counter += 1
+                    seen_local_parents[local_p_idx] = f"{doc_id}-parent-{global_parent_counter}"
+                parent_id = seen_local_parents[local_p_idx]
+
                 chunk_index += 1
                 section_path = source_section
                 if not section_path:
                     for sp in section_paths:
-                        if sp and sp in chunk_text:
+                        if sp and sp in parent_text:
                             section_path = sp
                             break
-                token_count = count_tokens(chunk_text)
+
+                token_count = count_tokens(child_text)
+                parent_token_count = count_tokens(parent_text)
                 documents.append(
                     Document(
-                        page_content=chunk_text,
+                        page_content=child_text,
                         metadata={
                             "doc_id": doc_id,
                             "chunk_id": f"{doc_id}-chunk-{chunk_index}",
                             "chunk_index": chunk_index,
+                            "parent_id": parent_id,
+                            "parent_content": parent_text,
+                            "parent_token_count": parent_token_count,
+                            "is_table_chunk": is_table,
                             "source_file": file_path.name,
                             "section_path": section_path,
                             "page_num": source_page,
