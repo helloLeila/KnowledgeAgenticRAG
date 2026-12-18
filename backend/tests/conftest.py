@@ -58,8 +58,14 @@ def clear_settings_cache(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services.business_db_service import get_business_database_service
     from app.services.chat_service import get_chat_service
     from app.services.history_service import get_history_service
+    from app.services.knowledge_repository import get_knowledge_repository
+    from app.services.knowledge_service import get_knowledge_service
+    from app.vectorstore.milvus_client import get_knowledge_vectorstore
 
     get_business_database_service.cache_clear()
+    get_knowledge_repository.cache_clear()
+    get_knowledge_vectorstore.cache_clear()
+    get_knowledge_service.cache_clear()
     get_history_service.cache_clear()
     get_auth_service.cache_clear()
     get_chat_service.cache_clear()
@@ -71,6 +77,9 @@ def clear_settings_cache(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     get_settings.cache_clear()
     get_business_database_service.cache_clear()
+    get_knowledge_repository.cache_clear()
+    get_knowledge_vectorstore.cache_clear()
+    get_knowledge_service.cache_clear()
     get_history_service.cache_clear()
     get_auth_service.cache_clear()
     get_chat_service.cache_clear()

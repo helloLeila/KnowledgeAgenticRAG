@@ -25,6 +25,7 @@ from app.core.config import get_settings
 from app.core.security import CurrentUser
 from app.services.access_policy_service import resolve_access_policy
 from app.services.knowledge_ingestion_service import KnowledgeIngestionService
+from app.services.knowledge_repository import get_knowledge_repository
 from app.vectorstore.milvus_client import get_knowledge_vectorstore
 
 DEFAULT_MANIFEST = BACKEND_ROOT / "data" / "real_docs" / "manifest.json"
@@ -47,18 +48,24 @@ def run_evaluation(
     isolated_dir: Path = DEFAULT_ISOLATED_DIR,
     top_k: int = 5,
     unanswerable_score_threshold: float = 0.25,
+    use_live_db: bool = True,
 ) -> dict:
     settings = get_settings()
-    isolated_dir.mkdir(parents=True, exist_ok=True)
-    index_dir = isolated_dir / "index"
-    index_dir.mkdir(parents=True, exist_ok=True)
-    settings.knowledge_metadata_path = isolated_dir / "knowledge_metadata.json"
-    settings.knowledge_index_dir = index_dir
+    if not use_live_db:
+        isolated_dir.mkdir(parents=True, exist_ok=True)
+        index_dir = isolated_dir / "index"
+        index_dir.mkdir(parents=True, exist_ok=True)
+        settings.business_db_backend = "sqlite"
+        settings.business_db_path = isolated_dir / "eval_knowledge.db"
+        settings.knowledge_metadata_path = isolated_dir / "knowledge_metadata.json"
+        settings.knowledge_index_dir = index_dir
+    get_knowledge_repository.cache_clear()
     get_knowledge_vectorstore.cache_clear()
 
     ingestion = KnowledgeIngestionService()
     ingest_stats = ingestion.ingest_from_manifest(manifest_path, persist_index=True)
-    all_metadata = json.loads(settings.knowledge_metadata_path.read_text(encoding="utf-8"))
+    repo = get_knowledge_repository()
+    all_metadata = repo.list_documents()
     vectorstore = get_knowledge_vectorstore()
 
     cases = [
@@ -147,9 +154,23 @@ def run_evaluation(
     mrr_at_5 = round(mrr_sum / answerable_total, 4) if answerable_total else 0.0
     rejection_rate = round(unanswerable_rejected / unanswerable_total, 4) if unanswerable_total else 0.0
 
+    milvus_entities = 0
+    if vectorstore._milvus is not None and getattr(vectorstore._milvus, "col", None) is not None:
+        try:
+            vectorstore._milvus.col.flush()  # type: ignore[union-attr]
+            milvus_entities = int(vectorstore._milvus.col.num_entities)  # type: ignore[union-attr]
+        except Exception:
+            pass
+
+    vec_mode = (
+        f"milvus_hybrid_dense_bm25 (postgres={repo.backend_name}, milvus_entities={milvus_entities})"
+        if vectorstore._milvus is not None
+        else f"bm25_relational ({repo.backend_name})"
+    )
+
     return {
         "evaluated_at": datetime.now(timezone.utc).isoformat(),
-        "vectorstore_mode": "milvus" if vectorstore._milvus is not None else "local_lexical_fallback",
+        "vectorstore_mode": vec_mode,
         "ingest_stats": ingest_stats,
         "summary": {
             "total_cases": len(cases),

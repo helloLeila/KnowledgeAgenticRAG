@@ -627,15 +627,16 @@ class IngestionResult:
 
 #生成唯一文档标识（doc_id），保存原始文件，计算内容校验和（checksum）用于去重与变更检测
 class KnowledgeIngestionService:
-    """知识接入服务：上传 -> 解析 -> 切分 -> 索引。"""
+    """知识接入服务：上传 -> 解析 -> 父子切块与表格保护 -> 关系库(PostgreSQL)与向量库(Milvus)双写持久化。"""
 
     def __init__(self) -> None:
+        from app.services.knowledge_repository import get_knowledge_repository
+
         self._settings = get_settings()
         self._parser = DocumentParser()
+        self._repo = get_knowledge_repository()
         self._metadata_path = self._settings.knowledge_metadata_path
         self._metadata_path.parent.mkdir(parents=True, exist_ok=True)
-        if not self._metadata_path.exists():
-            self._metadata_path.write_text("[]", encoding="utf-8")
 
     def ingest(
         self,
@@ -870,8 +871,8 @@ class KnowledgeIngestionService:
             vs.index_documents(documents)
 
     def _load_metadata_list(self) -> list[dict[str, Any]]:
-        """读取当前 metadata 列表。"""
-        return json.loads(self._metadata_path.read_text(encoding="utf-8"))
+        """从关系型数据库（PostgreSQL / SQLite `knowledge_documents`）读取当前全部文档元数据。"""
+        return self._repo.list_documents()
 
     def _save_metadata(
         self,
@@ -889,16 +890,10 @@ class KnowledgeIngestionService:
         storage_path: str = "",
         chunk_count: int = 0,
     ) -> None:
-        """将文档 metadata 持久化到 knowledge_metadata.json。
-
-        系统论说明：
-        - 每个文档在接入流程中仅写入一次 metadata，后续状态变更通过 _update_metadata_status；
-        - metadata 同时作为文档管理入口和检索侧 ACL 过滤的数据源。
-        """
-        metadata_list = self._load_metadata_list()
+        """将文档 metadata 以 ACID 事务写入关系型数据库 `knowledge_documents`。"""
         doc = DocumentMetadata(
             doc_id=doc_id,
-            title=title,
+            title=title or Path(filename).stem,
             source_file=filename,
             department=department,
             visibility_scope=visibility_scope,
@@ -913,174 +908,19 @@ class KnowledgeIngestionService:
             chunk_count=chunk_count,
             storage_path=storage_path,
         )
-        metadata_list.append(doc.model_dump(mode="json"))
-        self._metadata_path.write_text(
-            json.dumps(metadata_list, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-
-    def ingest_from_manifest(
-        self,
-        manifest_path: Path,
-        *,
-        persist_index: bool = True,
-        force: bool = False,
-    ) -> dict[str, Any]:
-        """按 manifest.json 幂等批量接入真实文档，并统一构建带 ACL/版本元数据的检索索引。
-
-        特点：
-        - 按稳定 doc_id + checksum 去重，重复执行不产生重复文档；
-        - 保留每份文档真实的 visibility_scope、department、owner_user_id、status、version、is_latest；
-        - 真实统计入库 chunk 数、P50/P95 chunks/doc、ACL 分布与失败明细，绝不以估算替代实测。
-        """
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        entries = manifest.get("documents", [])
-        base_dir = manifest_path.parent
-
-        existing_list = self._load_metadata_list()
-        existing_by_id: dict[str, dict[str, Any]] = {
-            str(item.get("doc_id")): item for item in existing_list if item.get("doc_id")
-        }
-
-        all_chunks: list[Any] = []
-        chunk_counts: list[int] = []
-        by_scope: dict[str, int] = {}
-        by_status: dict[str, int] = {}
-        failed_docs: list[dict[str, str]] = []
-        ingested = 0
-        skipped_unchanged = 0
-        upload_time = datetime.now(timezone.utc).isoformat()
-
-        for entry in entries:
-            doc_id = str(entry["doc_id"])
-            title = str(entry.get("title", ""))
-            file_path = base_dir / str(entry["relative_path"])
-            department = str(entry.get("department", ""))
-            doc_type = str(entry.get("doc_type") or file_path.suffix.lstrip(".") or "txt").lower()
-            visibility_scope = VisibilityScope(str(entry.get("visibility_scope", VisibilityScope.DEPARTMENT.value)))
-            owner_user_id = str(entry.get("owner_user_id", ""))
-            project_ids = list(entry.get("project_ids") or [])
-            status = DocumentStatus(str(entry.get("status", DocumentStatus.ACTIVE.value)))
-            version = str(entry.get("version", "v1.0"))
-            is_latest = bool(entry.get("is_latest", True))
-            effective_at = str(entry.get("effective_at", upload_time))
-
-            if not file_path.exists():
-                failed_docs.append({"doc_id": doc_id, "error": f"file not found: {file_path}"})
-                continue
-
-            content = file_path.read_bytes()
-            checksum = compute_checksum(content)
-            prev = existing_by_id.get(doc_id)
-            unchanged = (
-                not force
-                and prev is not None
-                and prev.get("checksum") == checksum
-                and prev.get("status") == status.value
-                and prev.get("is_latest") == is_latest
-                and prev.get("visibility_scope") == visibility_scope.value
-            )
-
-            try:
-                raw_documents, section_paths = self._parser.parse(file_path, doc_type)
-                strategy = self._parser._resolver.resolve(doc_type, title)
-                chunks = self._parser.split(
-                    raw_documents,
-                    section_paths,
-                    doc_id=doc_id,
-                    file_path=file_path,
-                    department=department,
-                    doc_type=doc_type,
-                    upload_time=effective_at or upload_time,
-                    chunking_strategy=strategy,
-                    visibility_scope=visibility_scope.value,
-                    owner_user_id=owner_user_id,
-                    project_ids=project_ids,
-                    status=status.value,
-                    version=version,
-                    is_latest=is_latest,
-                )
-            except Exception as exc:
-                failed_docs.append({"doc_id": doc_id, "error": str(exc)})
-                continue
-
-            if not chunks:
-                failed_docs.append({"doc_id": doc_id, "error": "parsed 0 chunks"})
-                continue
-
-            all_chunks.extend(chunks)
-            chunk_counts.append(len(chunks))
-            by_scope[visibility_scope.value] = by_scope.get(visibility_scope.value, 0) + 1
-            by_status[status.value] = by_status.get(status.value, 0) + 1
-
-            doc_meta = DocumentMetadata(
-                doc_id=doc_id,
-                title=title,
-                source_file=file_path.name,
-                department=department,
-                visibility_scope=visibility_scope,
-                owner_user_id=owner_user_id,
-                project_ids=project_ids,
-                status=status,
-                version=version,
-                is_latest=is_latest,
-                effective_at=effective_at,
-                upload_time=prev.get("upload_time", upload_time) if prev else upload_time,
-                checksum=checksum,
-                doc_type=doc_type,
-                chunk_count=len(chunks),
-                storage_path=str(file_path),
-            )
-            existing_by_id[doc_id] = doc_meta.model_dump(mode="json")
-            if unchanged:
-                skipped_unchanged += 1
-            else:
-                ingested += 1
-
-        self._metadata_path.write_text(
-            json.dumps(list(existing_by_id.values()), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
-
-        if persist_index:
-            self._index_documents(all_chunks)
-
-        sorted_counts = sorted(chunk_counts)
-        p50 = sorted_counts[len(sorted_counts) // 2] if sorted_counts else 0
-        p95_idx = min(len(sorted_counts) - 1, int(len(sorted_counts) * 0.95)) if sorted_counts else 0
-        p95 = sorted_counts[p95_idx] if sorted_counts else 0
-
-        return {
-            "manifest": str(manifest_path),
-            "planned_docs": len(entries),
-            "ingested_docs": ingested,
-            "skipped_unchanged_docs": skipped_unchanged,
-            "failed_docs": failed_docs,
-            "indexed_docs": len(chunk_counts),
-            "total_chunks": len(all_chunks),
-            "avg_chunks_per_doc": round(len(all_chunks) / len(chunk_counts), 2) if chunk_counts else 0.0,
-            "p50_chunks_per_doc": p50,
-            "p95_chunks_per_doc": p95,
-            "by_scope": by_scope,
-            "by_status": by_status,
-        }
+        payload = doc.model_dump(mode="json")
+        payload["filename"] = filename
+        self._repo.upsert_document(payload)
 
     def _update_metadata_status(self, doc_id: str, status: DocumentStatus, chunk_count: int | None = None) -> None:
-        """更新文档状态。
-
-        系统论说明：
-        - 用于重试流程中从 parse_failed/index_failed 恢复到 active；
-        - 状态变更时同步更新 chunk_count，保持 metadata 一致性。
-        """
-        metadata_list = self._load_metadata_list()
-        for item in metadata_list:
-            if item.get("doc_id") == doc_id:
-                item["status"] = status.value
-                if chunk_count is not None:
-                    item["chunk_count"] = chunk_count
-                break
-        self._metadata_path.write_text(
-            json.dumps(metadata_list, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
+        """在关系型数据库中更新指定文档的接入状态与分块计数。"""
+        existing = self._repo.get_document(doc_id)
+        if existing is None:
+            return
+        existing["status"] = status.value
+        if chunk_count is not None:
+            existing["chunk_count"] = chunk_count
+        self._repo.upsert_document(existing)
 
     def ingest_from_manifest(
         self,
@@ -1089,12 +929,12 @@ class KnowledgeIngestionService:
         persist_index: bool = True,
         force: bool = False,
     ) -> dict[str, Any]:
-        """按 manifest.json 幂等批量接入真实文档，并统一构建带 ACL/版本元数据的检索索引。
+        """按 manifest.json 幂等批量接入真实文档，并持久化至 PostgreSQL (`knowledge_documents` + `knowledge_chunks`) 与 Milvus 2.6。
 
         特点：
-        - 按稳定 doc_id + checksum 去重，重复执行不产生重复文档；
+        - 按稳定 doc_id + checksum 去重，重复执行不产生重复记录；
         - 保留每份文档真实的 visibility_scope、department、owner_user_id、status、version、is_latest；
-        - 真实统计入库 chunk 数、P50/P95 chunks/doc、ACL 分布与失败明细，绝不以估算替代实测。
+        - 真实统计入库 chunk 数、P50/P95 chunks/doc、ACL 分布、存储后端（postgres/milvus）与失败明细。
         """
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         entries = manifest.get("documents", [])
@@ -1113,6 +953,7 @@ class KnowledgeIngestionService:
         ingested = 0
         skipped_unchanged = 0
         upload_time = datetime.now(timezone.utc).isoformat()
+        upserted_docs: list[dict[str, Any]] = []
 
         for entry in entries:
             doc_id = str(entry["doc_id"])
@@ -1194,20 +1035,22 @@ class KnowledgeIngestionService:
                 chunk_count=len(chunks),
                 storage_path=str(file_path),
             )
-            existing_by_id[doc_id] = doc_meta.model_dump(mode="json")
+            doc_dict = doc_meta.model_dump(mode="json")
+            doc_dict["filename"] = file_path.name
+            upserted_docs.append(doc_dict)
             if unchanged:
                 skipped_unchanged += 1
             else:
                 ingested += 1
 
-        self._metadata_path.write_text(
-            json.dumps(list(existing_by_id.values()), ensure_ascii=False, indent=2) + "\n",
-            encoding="utf-8",
-        )
+        self._repo.bulk_upsert_documents(upserted_docs)
 
         if persist_index:
             self._index_documents(all_chunks)
 
+        from app.vectorstore.milvus_client import get_knowledge_vectorstore
+
+        vs = get_knowledge_vectorstore()
         sorted_counts = sorted(chunk_counts)
         p50 = sorted_counts[len(sorted_counts) // 2] if sorted_counts else 0
         p95_idx = min(len(sorted_counts) - 1, int(len(sorted_counts) * 0.95)) if sorted_counts else 0
@@ -1215,6 +1058,8 @@ class KnowledgeIngestionService:
 
         return {
             "manifest": str(manifest_path),
+            "relational_backend": self._repo.backend_name,
+            "vector_backend": "milvus" if vs._milvus is not None else "bm25_relational",
             "planned_docs": len(entries),
             "ingested_docs": ingested,
             "skipped_unchanged_docs": skipped_unchanged,

@@ -29,8 +29,9 @@ psycopg-pool==3.3.4
 langsmith==0.8.1
 tiktoken==0.12.0
 
-# 向量库与文档解析
+# 向量库、本地多语种 ONNX 稠密向量模型与文档解析
 pymilvus==2.6.12
+fastembed==0.10.0
 pypdf==7.4.1
 unstructured==0.22.27
 

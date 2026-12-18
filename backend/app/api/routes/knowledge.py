@@ -1,15 +1,11 @@
-"""知识库路由。
-
-本模块提供知识库的文档管理与检索接口。上传/列出/删除由 KnowledgeService 处理；
-检索查询由 run_retrieval_pipeline 处理，返回结构化的 KnowledgeAnswerPayload，
-包含回答文本、引用来源与检索调试追踪。
-"""
+"""知识库业务与治理路由（上传/异步入库队列/Parent-Child 分块审查/权限版本零窗口变更/安全审计查询/检索）。"""
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Query, Request, UploadFile, status
 
 from app.api.deps import get_current_user
 from app.chains.rag_chain import run_retrieval_pipeline
@@ -20,15 +16,18 @@ from app.models.knowledge import (
     DocumentMetadata,
     DocumentStatus,
     KnowledgeDocumentItem,
+    KnowledgeGovernanceUpdateRequest,
+    KnowledgeJobResponse,
     KnowledgeListResponse,
     KnowledgeUploadResponse,
+    VisibilityScope,
 )
 from app.models.knowledge_retrieval import KnowledgeAnswerPayload
 from app.services.access_policy_service import chunk_should_be_visible, resolve_access_policy
+from app.services.knowledge_repository import get_knowledge_repository
 from app.services.knowledge_service import get_knowledge_service
 
 router = APIRouter(prefix="/knowledge")
-
 
 ALLOWED_UPLOAD_EXTENSIONS = {".txt", ".md", ".markdown", ".pdf", ".docx", ".doc", ".csv", ".json", ".html"}
 
@@ -50,11 +49,14 @@ def _sanitize_and_validate_filename(raw_filename: str | None) -> str:
 
 @router.post("/upload", response_model=KnowledgeUploadResponse)
 async def upload_document(
+    background_tasks: BackgroundTasks,
     department: str = Form(...),
+    async_mode: bool = Form(False),
+    visibility_scope: str = Form(VisibilityScope.DEPARTMENT.value),
     file: UploadFile = File(...),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> KnowledgeUploadResponse:
-    """上传知识文档（带角色权限校验、文件名清洗、扩展名白名单、流式体积上限保护与增量索引）。"""
+    """上传知识文档（支持同步即时入库与 `async_mode=true` 大 PDF 后台异步队列入库）。"""
     if current_user.role not in {"hr_admin", "knowledge_admin"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号没有上传文档的权限")
     if current_user.department != department:
@@ -63,9 +65,13 @@ async def upload_document(
             detail="当前账号仅可向所属部门知识库上传文档",
         )
 
+    try:
+        scope_enum = VisibilityScope(visibility_scope)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="无效的 visibility_scope") from exc
+
     safe_filename = _sanitize_and_validate_filename(file.filename)
     max_bytes = get_settings().max_upload_size_mb * 1024 * 1024
-    # 按块流式读取并检查累计字节数，避免恶意超大文件一次性 await file.read() 引发容器 OOM
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -83,13 +89,59 @@ async def upload_document(
     if not content:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="上传文件内容不能为空")
 
-    result = get_knowledge_service().upload_document(safe_filename, content, department)
+    service = get_knowledge_service()
+    if async_mode:
+        job = service.create_async_upload_job(
+            filename=safe_filename,
+            department=department,
+            submitted_by=current_user.user_id,
+        )
+        background_tasks.add_task(
+            service.execute_async_upload_job,
+            job_id=str(job["job_id"]),
+            filename=safe_filename,
+            content=content,
+            department=department,
+            visibility_scope=scope_enum,
+            owner_user_id=current_user.user_id,
+        )
+        return KnowledgeUploadResponse(
+            doc_id="",
+            filename=safe_filename,
+            chunk_count=0,
+            department=department,
+            indexed=False,
+            job_id=str(job["job_id"]),
+            status="queued",
+        )
+
+    result = service.upload_document(
+        safe_filename,
+        content,
+        department,
+        visibility_scope=scope_enum,
+        owner_user_id=current_user.user_id,
+    )
     return KnowledgeUploadResponse(**result)
+
+
+@router.get("/jobs/{job_id}", response_model=KnowledgeJobResponse)
+async def get_ingestion_job_status(
+    job_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> KnowledgeJobResponse:
+    """查询异步文档解析与向量入库任务进度。"""
+    if current_user.role not in {"hr_admin", "knowledge_admin"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号没有查看入库任务的权限")
+    job = get_knowledge_service().get_ingestion_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="入库任务不存在")
+    return KnowledgeJobResponse(**job)
 
 
 @router.get("/list", response_model=KnowledgeListResponse)
 async def list_documents(current_user: CurrentUser = Depends(get_current_user)) -> KnowledgeListResponse:
-    """列出知识库文档。"""
+    """列出当前用户权限可见的知识库文档（数据直读关系型数据库 `knowledge_documents`）。"""
     documents = get_knowledge_service().list_documents()
     access_policy = resolve_access_policy(current_user, all_documents=documents)
     visible_items: list[KnowledgeDocumentItem] = []
@@ -112,30 +164,80 @@ async def list_documents(current_user: CurrentUser = Depends(get_current_user)) 
     return KnowledgeListResponse(items=visible_items)
 
 
+@router.get("/audit-logs")
+async def list_retrieval_audit_logs(
+    limit: int = Query(default=50, ge=1, le=200),
+    user_id: str | None = Query(default=None),
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    """查询数据库持久化的企业 RAG 检索安全审计日志（含脱敏查询、命中文档与 ACL 阻断记录，仅管理员可查）。"""
+    if current_user.role not in {"hr_admin", "knowledge_admin"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅知识库/人事管理员可查看检索安全审计日志")
+    items = get_knowledge_repository().list_audit_logs(limit=limit, user_id=user_id)
+    return {"total": len(items), "items": items}
+
+
+@router.get("/{doc_id}/chunks")
+async def inspect_document_chunks(
+    doc_id: str,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    """查看指定文档在数据库中持久化的 Parent-Child 父子分块与表格表头保护明细（带严格 ACL 校验）。"""
+    service = get_knowledge_service()
+    documents = service.list_documents()
+    raw_doc = next((d for d in documents if d.get("doc_id") == doc_id), None)
+    if raw_doc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="文档不存在")
+
+    policy = resolve_access_policy(current_user, all_documents=documents)
+    if current_user.role not in {"hr_admin", "knowledge_admin"} and not chunk_should_be_visible(raw_doc, policy, current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权查看该文档的分块明细")
+
+    chunks = service.list_document_chunks(doc_id)
+    return {"doc_id": doc_id, "chunk_count": len(chunks), "chunks": chunks}
+
+
+@router.patch("/{doc_id}/governance")
+async def update_document_governance(
+    doc_id: str,
+    payload: KnowledgeGovernanceUpdateRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> dict[str, Any]:
+    """文档级权限、可见范围、生命周期状态与版本治理变更（先置 sync_pending 零窗口期同步数据库与 Milvus 子块镜像）。"""
+    if current_user.role not in {"hr_admin", "knowledge_admin"}:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅管理员可执行文档权限与版本治理变更")
+
+    service = get_knowledge_service()
+    existing = service.get_document(doc_id)
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="文档不存在")
+
+    updated = service.update_document_governance(
+        doc_id,
+        visibility_scope=payload.visibility_scope.value if payload.visibility_scope else None,
+        department=payload.department,
+        owner_user_id=payload.owner_user_id,
+        status=payload.status.value if payload.status else None,
+        version=payload.version,
+        is_latest=payload.is_latest,
+    )
+    return {"updated": True, "document": updated}
+
+
 @router.post("/search", response_model=KnowledgeAnswerPayload)
 async def search_knowledge(
+    request: Request,
     query: str = Form(...),
     current_user: CurrentUser = Depends(get_current_user),
 ) -> KnowledgeAnswerPayload:
-    """执行知识库检索，返回结构化检索结果。
-
-    本路由直接调用 run_retrieval_pipeline 执行完整的企业 RAG 检索链路，
-    返回包含 answer、citations（引用来源）与 retrieval_debug（调试追踪）的
-    KnowledgeAnswerPayload，供前端直接展示或进一步处理。
-
-    参数：
-    - query: 用户查询字符串（Form 格式）；
-    - current_user: 当前登录用户，用于 ACL 权限解析。
-
-    返回值：
-    KnowledgeAnswerPayload，包含回答文本、引用列表与检索调试信息。
-    """
-    return await run_retrieval_pipeline(query, user=current_user)
+    """执行企业知识库两阶段混合检索并自动写入检索安全审计记录。"""
+    client_ip = request.client.host if request.client else ""
+    return await run_retrieval_pipeline(query, user=current_user, client_ip=client_ip)
 
 
 @router.delete("/{doc_id}", response_model=DeleteKnowledgeResponse)
 async def delete_document(doc_id: str, current_user: CurrentUser = Depends(get_current_user)) -> DeleteKnowledgeResponse:
-    """删除知识文档。"""
+    """删除知识文档（同步清理关系库文档表、分块表、原始文件与 Milvus 向量）。"""
     if current_user.role not in {"hr_admin", "knowledge_admin"}:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="当前账号没有删除文档的权限")
     service = get_knowledge_service()

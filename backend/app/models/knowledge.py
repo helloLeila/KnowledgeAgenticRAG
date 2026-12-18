@@ -87,13 +87,41 @@ class KnowledgeListResponse(BaseModel):
 
 
 class KnowledgeUploadResponse(BaseModel):
-    """上传响应。"""
+    """上传响应（兼容同步即时入库与异步后台排队任务）。"""
 
     doc_id: str
     filename: str
     chunk_count: int
     department: str
     indexed: bool
+    job_id: str = ""
+    status: str = "active"
+
+
+class KnowledgeGovernanceUpdateRequest(BaseModel):
+    """文档级 ACL 权限、部门归属、生命周期状态与版本治理变更请求。"""
+
+    visibility_scope: VisibilityScope | None = None
+    department: str | None = None
+    owner_user_id: str | None = None
+    status: DocumentStatus | None = None
+    version: str | None = None
+    is_latest: bool | None = None
+
+
+class KnowledgeJobResponse(BaseModel):
+    """异步文档解析与向量入库任务状态响应。"""
+
+    job_id: str
+    doc_id: str = ""
+    filename: str
+    department: str
+    submitted_by: str = ""
+    status: str
+    chunk_count: int = 0
+    error_message: str = ""
+    created_at: str = ""
+    updated_at: str = ""
 
 
 class DeleteKnowledgeResponse(BaseModel):

@@ -92,6 +92,99 @@ def ensure_business_database() -> None:
             )
             """
         )
+        # 知识库文档主表（替代旧版 knowledge_metadata.json 文件直写，提供 ACID 事务与并发安全）
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS knowledge_documents (
+                doc_id TEXT PRIMARY KEY,
+                title TEXT NOT NULL DEFAULT '',
+                source_file TEXT NOT NULL,
+                department TEXT NOT NULL DEFAULT '',
+                visibility_scope TEXT NOT NULL DEFAULT 'department',
+                owner_user_id TEXT NOT NULL DEFAULT '',
+                project_ids_json TEXT NOT NULL DEFAULT '[]',
+                status TEXT NOT NULL DEFAULT 'active',
+                version TEXT NOT NULL DEFAULT 'v1.0',
+                is_latest INTEGER NOT NULL DEFAULT 1,
+                effective_at TEXT NOT NULL DEFAULT '',
+                expires_at TEXT NOT NULL DEFAULT '',
+                upload_time TEXT NOT NULL,
+                checksum TEXT NOT NULL DEFAULT '',
+                doc_type TEXT NOT NULL DEFAULT 'txt',
+                chunk_count INTEGER NOT NULL DEFAULT 0,
+                storage_path TEXT NOT NULL DEFAULT '',
+                metadata_json TEXT NOT NULL DEFAULT '{}'
+            )
+            """
+        )
+        # 知识库父子分块表（替代旧版 local_index.json，持久化子块、回填父块、表格标记与完整 ACL 镜像字段）
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS knowledge_chunks (
+                chunk_id TEXT PRIMARY KEY,
+                doc_id TEXT NOT NULL,
+                chunk_index INTEGER NOT NULL,
+                parent_id TEXT NOT NULL DEFAULT '',
+                page_content TEXT NOT NULL,
+                parent_content TEXT NOT NULL DEFAULT '',
+                source_file TEXT NOT NULL DEFAULT '',
+                section_path TEXT NOT NULL DEFAULT '',
+                page_num INTEGER NOT NULL DEFAULT 1,
+                token_count INTEGER NOT NULL DEFAULT 0,
+                parent_token_count INTEGER NOT NULL DEFAULT 0,
+                is_table_chunk INTEGER NOT NULL DEFAULT 0,
+                department TEXT NOT NULL DEFAULT '',
+                visibility_scope TEXT NOT NULL DEFAULT 'department',
+                owner_user_id TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'active',
+                version TEXT NOT NULL DEFAULT 'v1.0',
+                is_latest INTEGER NOT NULL DEFAULT 1,
+                metadata_json TEXT NOT NULL DEFAULT '{}'
+            )
+            """
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_kc_doc_id ON knowledge_chunks(doc_id)"
+        )
+        cursor.execute(
+            "CREATE INDEX IF NOT EXISTS idx_kc_acl ON knowledge_chunks(status, is_latest, visibility_scope, department)"
+        )
+        # 企业级检索安全审计日志表（持久化脱敏查询、命中文档与 ACL 阻断证据）
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS retrieval_audit_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id TEXT NOT NULL DEFAULT '',
+                user_roles_json TEXT NOT NULL DEFAULT '[]',
+                client_ip TEXT NOT NULL DEFAULT '',
+                masked_query TEXT NOT NULL,
+                matched_doc_ids_json TEXT NOT NULL DEFAULT '[]',
+                blocked_doc_ids_json TEXT NOT NULL DEFAULT '[]',
+                deny_reason TEXT NOT NULL DEFAULT '',
+                fallback_triggered TEXT NOT NULL DEFAULT '',
+                top_score REAL NOT NULL DEFAULT 0.0,
+                latency_ms REAL NOT NULL DEFAULT 0.0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        # 异步文档解析入库任务表（支持大 PDF 后台排队解析与进度轮询）
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS knowledge_ingestion_jobs (
+                job_id TEXT PRIMARY KEY,
+                doc_id TEXT NOT NULL DEFAULT '',
+                filename TEXT NOT NULL,
+                department TEXT NOT NULL,
+                submitted_by TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL,
+                chunk_count INTEGER NOT NULL DEFAULT 0,
+                error_message TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
         connection.commit()
     finally:
         connection.close()
@@ -245,6 +338,105 @@ def ensure_postgres_business_database() -> None:
                         sources_json TEXT NOT NULL DEFAULT '[]',
                         artifacts_json TEXT NOT NULL DEFAULT '[]',
                         created_at TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS knowledge_documents (
+                        doc_id TEXT PRIMARY KEY,
+                        title TEXT NOT NULL DEFAULT '',
+                        source_file TEXT NOT NULL,
+                        department TEXT NOT NULL DEFAULT '',
+                        visibility_scope TEXT NOT NULL DEFAULT 'department',
+                        owner_user_id TEXT NOT NULL DEFAULT '',
+                        project_ids_json TEXT NOT NULL DEFAULT '[]',
+                        status TEXT NOT NULL DEFAULT 'active',
+                        version TEXT NOT NULL DEFAULT 'v1.0',
+                        is_latest BOOLEAN NOT NULL DEFAULT TRUE,
+                        effective_at TEXT NOT NULL DEFAULT '',
+                        expires_at TEXT NOT NULL DEFAULT '',
+                        upload_time TEXT NOT NULL,
+                        checksum TEXT NOT NULL DEFAULT '',
+                        doc_type TEXT NOT NULL DEFAULT 'txt',
+                        chunk_count INTEGER NOT NULL DEFAULT 0,
+                        storage_path TEXT NOT NULL DEFAULT '',
+                        metadata_json TEXT NOT NULL DEFAULT '{}'
+                    )
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS knowledge_chunks (
+                        chunk_id TEXT PRIMARY KEY,
+                        doc_id TEXT NOT NULL,
+                        chunk_index INTEGER NOT NULL,
+                        parent_id TEXT NOT NULL DEFAULT '',
+                        page_content TEXT NOT NULL,
+                        parent_content TEXT NOT NULL DEFAULT '',
+                        source_file TEXT NOT NULL DEFAULT '',
+                        section_path TEXT NOT NULL DEFAULT '',
+                        page_num INTEGER NOT NULL DEFAULT 1,
+                        token_count INTEGER NOT NULL DEFAULT 0,
+                        parent_token_count INTEGER NOT NULL DEFAULT 0,
+                        is_table_chunk BOOLEAN NOT NULL DEFAULT FALSE,
+                        department TEXT NOT NULL DEFAULT '',
+                        visibility_scope TEXT NOT NULL DEFAULT 'department',
+                        owner_user_id TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL DEFAULT 'active',
+                        version TEXT NOT NULL DEFAULT 'v1.0',
+                        is_latest BOOLEAN NOT NULL DEFAULT TRUE,
+                        metadata_json TEXT NOT NULL DEFAULT '{}'
+                    )
+                    """
+                )
+            )
+            connection.execute(
+                text("CREATE INDEX IF NOT EXISTS idx_pg_kc_doc_id ON knowledge_chunks(doc_id)")
+            )
+            connection.execute(
+                text(
+                    "CREATE INDEX IF NOT EXISTS idx_pg_kc_acl ON knowledge_chunks(status, is_latest, visibility_scope, department)"
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS retrieval_audit_logs (
+                        id BIGSERIAL PRIMARY KEY,
+                        user_id TEXT NOT NULL DEFAULT '',
+                        user_roles_json TEXT NOT NULL DEFAULT '[]',
+                        client_ip TEXT NOT NULL DEFAULT '',
+                        masked_query TEXT NOT NULL,
+                        matched_doc_ids_json TEXT NOT NULL DEFAULT '[]',
+                        blocked_doc_ids_json TEXT NOT NULL DEFAULT '[]',
+                        deny_reason TEXT NOT NULL DEFAULT '',
+                        fallback_triggered TEXT NOT NULL DEFAULT '',
+                        top_score DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                        latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0.0,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS knowledge_ingestion_jobs (
+                        job_id TEXT PRIMARY KEY,
+                        doc_id TEXT NOT NULL DEFAULT '',
+                        filename TEXT NOT NULL,
+                        department TEXT NOT NULL,
+                        submitted_by TEXT NOT NULL DEFAULT '',
+                        status TEXT NOT NULL,
+                        chunk_count INTEGER NOT NULL DEFAULT 0,
+                        error_message TEXT NOT NULL DEFAULT '',
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
                     )
                     """
                 )

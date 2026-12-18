@@ -7,17 +7,24 @@
 ### 开发模式（推荐）
 
 ```bash
-# 1. 启动基础设施（Postgres + Redis + Milvus + MinIO + etcd）
-docker-compose up -d
-docker-compose up -d milvus attu
+# 1. 启动生产级三件套基础设施（PostgreSQL 16 + Redis 7.4 + Milvus 2.6 单容器内嵌模式）
+docker compose up -d postgres redis milvus
 
-# 2. 启动后端（本地运行，支持热重载和调试）
+# 2. 将 20 份真实公开法规与 SEC 财报 PDF 正式入库至 PostgreSQL + Milvus 2.6（含 384 维本地多语种 ONNX 向量）
+.venv/bin/python backend/scripts/ingest_real_docs.py --target default
+
+# 3. 运行 24 题真实文档混合检索、历史版本隔离与四级 ACL 零泄露评测
+.venv/bin/python backend/scripts/eval_real_docs.py
+
+# 4. 启动后端与前端
 make dev-backend
-
-# 3. 启动前端（新终端窗口）
 make dev-frontend
-
 ```
+
+> **核心工程复盘与评测文档**：
+> - [2026 生产化全链路改造复盘（普通话大白话版 + 硬核技术版）](docs/engineering-retrospective-2026-plain-and-technical.md)
+> - [真实公开文档混合检索（PostgreSQL + Milvus 2.6 + Okapi BM25）评测报告](docs/evaluation/2026-12-18-real-doc-baseline.md)
+> - [分 PR 代码级改造方案与面试清单](docs/superpowers/plans/2026-12-18-production-upgrade-and-interview-readiness.md)
 
 首次需要演示员工/薪酬数据时，在 `backend` 目录显式执行一次 seed；服务启动不会自动重置或覆盖业务数据：
 

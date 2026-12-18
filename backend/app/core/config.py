@@ -97,8 +97,12 @@ class Settings(BaseSettings):
     # 需要"快+确定"的小链路。详见 docs/agent-design/02-routing-and-model-tiers.md。
     # 留空则回退到 openai_model（但延迟会等同主模型，失去本设计目的）。
     openai_utility_model: str = "gpt-4o-mini"
-    # 如果当前供应商没有可用的 Embedding 接口，可以留空，系统会自动回退到本地词法检索。
+    # 如果当前供应商没有可用的云端 Embedding 接口，可由 embedding_provider="auto" 自动启用本地多语种 ONNX 向量模型。
     openai_embedding_model: str = "text-embedding-3-small"
+    # Embedding 提供方：auto（有云端 Key 优先云端，否则在线环境自动启用本地 FastEmbed ONNX 模型）/ openai / fastembed / none
+    embedding_provider: str = "auto"
+    # 默认中英双语 384 维本地神经向量模型（同时覆盖中文法规制度与英文财报 PDF，无需外部 API Key）
+    local_embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
 
     # Anthropic / Anthropic 兼容配置（MiniMax Token Plan / Coding Plan 的 sk-cp- key 走这里）
     anthropic_api_key: str = ""

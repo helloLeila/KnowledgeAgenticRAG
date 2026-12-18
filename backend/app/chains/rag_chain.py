@@ -22,6 +22,8 @@ run_rag_chain 保留旧接口签名与返回格式，作为 knowledge_rag_node �
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
+import time
 from typing import Any
 
 from langchain_core.documents import Document
@@ -38,6 +40,7 @@ from app.models.knowledge_retrieval import (
     KnowledgeAnswerPayload,
     QueryRewriteResult,
     RetrievalDebugTrace,
+    RetrievalProfile,
 )
 from app.services.access_policy_service import resolve_access_policy
 from app.services.knowledge_service import get_knowledge_service
@@ -46,7 +49,13 @@ from app.services.query_rewrite_service import (
     build_offline_hyde_passage,
     is_hyde_eligible,
 )
-from app.vectorstore.milvus_client import KnowledgeVectorStore, get_knowledge_vectorstore
+from app.services.retrieval_audit_service import get_retrieval_audit_service
+from app.services.retrieval_debug_service import RetrievalDebugService
+from app.vectorstore.milvus_client import (
+    KnowledgeVectorStore,
+    get_knowledge_vectorstore,
+    tokenize_bm25_terms,
+)
 
 
 class KnowledgeRetriever(BaseRetriever):
@@ -241,6 +250,36 @@ def _is_high_confidence_candidates(
     return top_score >= single_chunk_high_score and len(top_text) >= min_substantive_chars
 
 
+def _detect_acl_blocked_doc_ids(
+    vs: KnowledgeVectorStore,
+    query: str,
+    access_policy: Any,
+    *,
+    history_lookup: bool,
+) -> list[str]:
+    """基于倒排 BM25 识别本轮查询中因不满足当前用户 ACL 权限而被前置拦截的文档 ID 列表，写入安全审计表。"""
+    if access_policy is None or not vs._records:
+        return []
+    try:
+        vs._bm25.ensure_built(vs._records)
+        q_terms = tokenize_bm25_terms(query)
+        raw_hits = vs._bm25.search_scores(q_terms)
+        blocked: list[str] = []
+        seen: set[str] = set()
+        for doc_idx, score in sorted(raw_hits.items(), key=lambda x: x[1], reverse=True)[:25]:
+            if score < 0.22:
+                continue
+            meta = vs._records[doc_idx].metadata or {}
+            if not vs._document_passes_acl(meta, access_policy, history_lookup=history_lookup):
+                did = str(meta.get("doc_id", "")).strip()
+                if did and did not in seen:
+                    seen.add(did)
+                    blocked.append(did)
+        return blocked
+    except Exception:
+        return []
+
+
 async def run_retrieval_pipeline(
     query: str,
     *,
@@ -248,6 +287,7 @@ async def run_retrieval_pipeline(
     vectorstore: KnowledgeVectorStore | None = None,
     history_lookup: bool = False,
     generate_answer: bool = True,
+    client_ip: str = "",
 ) -> KnowledgeAnswerPayload:
     """执行企业 RAG 检索链路。
 
@@ -272,6 +312,8 @@ async def run_retrieval_pipeline(
     供下游节点和 API 路由统一消费。
     """
     # 1. Query Rewrite
+    request_started_iso = datetime.now(timezone.utc).isoformat()
+    pipeline_t0 = time.perf_counter()
     rewrite_service = QueryRewriteService()
     rewrite_result = rewrite_service.rewrite(query)
 
@@ -356,13 +398,13 @@ async def run_retrieval_pipeline(
         else:
             answer = "暂无相关资料，请尝试换一种方式提问。"
 
-    # 6. Debug Trace（同步挂载向量库最后一次检索的粗排与融合快照）
+    # 6. Debug Trace + 安全审计持久化（把原本悬空的 RetrievalDebugService 与 RetrievalAuditService 正式闭环）
     trace_snapshot = getattr(vs, "last_search_trace", {}) or {}
-    debug = RetrievalDebugTrace(
+    debug = RetrievalDebugService().build_trace(
         original_query=query,
         rewritten_query=rewrite_result.rewritten_query,
         acl_filter=str(trace_snapshot.get("acl_filter", access_policy.milvus_filter if access_policy else "")),
-        profile="standard",
+        profile=RetrievalProfile.STANDARD,
         dense_candidates=list(trace_snapshot.get("dense_candidates", []))[:10],
         sparse_candidates=list(trace_snapshot.get("sparse_candidates", []))[:10],
         rrf_merged=list(trace_snapshot.get("rrf_merged", []))[:10],
@@ -373,6 +415,35 @@ async def run_retrieval_pipeline(
         fallback_triggered=fallback_triggered,
         history_lookup=history_lookup,
     )
+
+    if user is not None:
+        elapsed_ms = round((time.perf_counter() - pipeline_t0) * 1000.0, 2)
+        matched_ids = list(dict.fromkeys(str(c.doc_id) for c in citations if c.doc_id))
+        blocked_ids = _detect_acl_blocked_doc_ids(
+            vs,
+            rewrite_result.rewritten_query or query,
+            access_policy,
+            history_lookup=history_lookup,
+        )
+        top_score = float(candidates[0].get("score", 0.0) or 0.0) if candidates else 0.0
+        deny_reason = "acl_pre_filter_blocked" if (blocked_ids and not matched_ids) else (
+            "partial_acl_filtered" if blocked_ids else ""
+        )
+        get_retrieval_audit_service().log_access(
+            user_id=user.user_id,
+            user_roles=[user.role] if user.role else [],
+            client_ip=client_ip,
+            query=query,
+            matched_doc_ids=matched_ids,
+            blocked_doc_ids=blocked_ids,
+            deny_reason=deny_reason,
+            request_start=request_started_iso,
+            request_end=datetime.now(timezone.utc).isoformat(),
+            persist=True,
+            fallback_triggered=fallback_triggered,
+            top_score=top_score,
+            latency_ms=elapsed_ms,
+        )
 
     return KnowledgeAnswerPayload(
         answer=answer,

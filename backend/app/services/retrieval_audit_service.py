@@ -22,10 +22,14 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import datetime, timezone
+from functools import lru_cache
 
 from app.models.knowledge_retrieval import AccessAuditLog
+
+logger = logging.getLogger(__name__)
 
 
 # 敏感信息正则模式：身份证号、手机号、工号（4位以上连续数字）
@@ -82,31 +86,16 @@ class RetrievalAuditService:
         deny_reason: str = "",
         request_start: str = "",
         request_end: str = "",
+        persist: bool = False,
+        fallback_triggered: str = "",
+        top_score: float = 0.0,
+        latency_ms: float = 0.0,
     ) -> AccessAuditLog:
-        """生成单次检索请求的审计日志。
-
-        本函数在检索请求完成后调用，把请求上下文、用户身份、匹配结果与
-        阻挡信息封装为 AccessAuditLog。查询字符串会经过 _mask_sensitive_query
-        自动脱敏，防止敏感个人信息进入日志系统。
-
-        参数说明：
-        - user_id: 发起请求的用户标识；
-        - user_roles: 用户角色列表（如 ["employee", "hr_admin"]）；
-        - client_ip: 客户端 IP 地址；
-        - query: 用户原始查询字符串（会自动脱敏）；
-        - matched_doc_ids: 本次检索命中的文档 ID 列表；
-        - blocked_doc_ids: 被 ACL 拦截的文档 ID 列表；
-        - deny_reason: 拦截原因描述（如 "private doc, not owner"）；
-        - request_start: 请求开始时间（ISO 格式字符串），为空时自动填充当前时间；
-        - request_end: 请求结束时间（ISO 格式字符串），为空时自动填充当前时间。
-
-        返回值：
-        AccessAuditLog 对象，可直接序列化为 JSON 后写入日志系统。
-        """
+        """生成单次检索请求的安全审计日志，并在 `persist=True` 时写入关系型数据库 `retrieval_audit_logs`。"""
         now = datetime.now(timezone.utc).isoformat()
         masked_query = _mask_sensitive_query(query)
 
-        return AccessAuditLog(
+        audit = AccessAuditLog(
             user_id=user_id,
             user_roles=user_roles or [],
             client_ip=client_ip,
@@ -118,3 +107,21 @@ class RetrievalAuditService:
             request_end=request_end or now,
             timestamp=now,
         )
+        if persist:
+            try:
+                from app.services.knowledge_repository import get_knowledge_repository
+
+                get_knowledge_repository().insert_audit_log(
+                    audit,
+                    fallback_triggered=fallback_triggered,
+                    top_score=top_score,
+                    latency_ms=latency_ms,
+                )
+            except Exception as exc:
+                logger.warning("写入检索安全审计表失败：%s", exc)
+        return audit
+
+
+@lru_cache
+def get_retrieval_audit_service() -> RetrievalAuditService:
+    return RetrievalAuditService()
