@@ -131,3 +131,27 @@ def test_utility_classifier_timeout_falls_back_to_chitchat(monkeypatch) -> None:
 
     assert result.intent == "chitchat"
     assert "超过" in result.reason
+
+
+def test_short_substantive_or_followup_queries_are_not_swallowed_by_chitchat(monkeypatch) -> None:
+    """回归：≤15 字的短业务提问或多轮追问（如'那深圳呢？'）不得被误判为闲聊。"""
+    # 1. 新增高频企业词直接走 knowledge / travel 快速路径
+    res_leave = asyncio.run(intent_chain.classify_intent("产假几天？"))
+    assert res_leave.intent == "knowledge"
+
+    res_refund = asyncio.run(intent_chain.classify_intent("机票怎么退票？"))
+    assert res_refund.intent == "travel"
+
+    # 2. 无关键词的短追问（如“那深圳呢？”“谁审批？”）必须放行给第三层 utility 模型，不能落入 0.85 短闲聊兜底
+    reached: list[str] = []
+
+    def fake_utility(*args, **kwargs):
+        reached.append("called")
+        return None
+
+    monkeypatch.setattr(intent_chain, "get_utility_chat_model", fake_utility)
+    for followup in ("那深圳呢？", "谁来审批？"):
+        reached.clear()
+        res = asyncio.run(intent_chain.classify_intent(followup))
+        assert reached == ["called"], followup
+        assert "短查询" not in res.reason

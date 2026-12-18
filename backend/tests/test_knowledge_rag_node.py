@@ -106,6 +106,52 @@ class TestKnowledgeRagNode:
         for c in result["citations"]:
             assert isinstance(c, CitationItem)
 
+    def test_preserves_full_content_and_real_page_num_without_blocking_draft_llm(self, monkeypatch) -> None:
+        """回归：knowledge_rag_node 应传 generate_answer=False，且保留完整 content 与真实页码。"""
+        full_text = "跨页表格完整正文：" + ("差旅住宿标准一线城市600元；" * 30)  # > 180 字
+        captured_kwargs: dict[str, object] = {}
+
+        async def mock_pipeline(query: str, *, user, generate_answer: bool = True) -> KnowledgeAnswerPayload:
+            captured_kwargs["generate_answer"] = generate_answer
+            return KnowledgeAnswerPayload(
+                answer="",
+                citations=[
+                    CitationItem(
+                        doc_id="doc-full",
+                        chunk_id="doc-full-c2",
+                        source_file="差旅手册.pdf",
+                        section_path="第三章 住宿标准",
+                        snippet=full_text[:180],
+                    )
+                ],
+                retrieval_debug=RetrievalDebugTrace(
+                    original_query=query,
+                    reranked_top=[
+                        {
+                            "doc_id": "doc-full",
+                            "chunk_id": "doc-full-c2",
+                            "source_file": "差旅手册.pdf",
+                            "section_path": "第三章 住宿标准",
+                            "page_num": 7,
+                            "department": "Finance",
+                            "score": 0.91,
+                            "snippet": full_text[:180],
+                            "content": full_text,
+                        }
+                    ],
+                ),
+            )
+
+        monkeypatch.setattr("app.nodes.knowledge_rag_node.run_retrieval_pipeline", mock_pipeline)
+        out = asyncio.run(knowledge_rag_node({"query": "住宿标准", "current_user": _authenticated_user()}))
+
+        assert captured_kwargs["generate_answer"] is False
+        assert out["sources"][0]["content"] == full_text
+        assert len(out["sources"][0]["content"]) > 180
+        assert out["sources"][0]["page_num"] == 7
+        assert out["sources"][0]["score"] == 0.91
+        assert out["retrieved_docs"][0].page_content == full_text
+
 
 class TestGraderNode:
     """测试评估节点对 citations 与 sources 的兼容读取。"""

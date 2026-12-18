@@ -43,8 +43,16 @@ FEW_SHOTS = """
 KEYWORD_RULES: tuple[tuple[str, list[str], list[str]], ...] = (
     ("salary", ["薪酬", "工资", "总包", "奖金", "薪资", "个税", "收入"], ["personal"]),
     ("personal", ["年假", "合同", "身份证", "手机号", "个人信息", "入职", "部门"], ["knowledge"]),
-    ("travel", ["机票", "酒店", "出差", "商旅", "预订", "航班", "舱位", "乘客"], ["knowledge"]),
-    ("knowledge", ["制度", "报销", "手册", "知识库", "规定", "政策", "流程", "标准", "FAQ", "差旅", "公司", "企业", "内部"], ["travel"]),
+    ("travel", ["机票", "酒店", "出差", "商旅", "预订", "航班", "舱位", "乘客", "退票", "改签"], ["knowledge"]),
+    (
+        "knowledge",
+        [
+            "制度", "报销", "手册", "知识库", "规定", "政策", "流程", "标准", "FAQ",
+            "差旅", "公司", "企业", "内部", "产假", "陪产假", "婚假", "病假", "事假",
+            "调休", "试用期", "转正", "离职", "社保", "公积金", "五险一金", "加班", "补贴", "发票",
+        ],
+        ["travel"],
+    ),
     (
         "web_research_write",
         [
@@ -127,15 +135,33 @@ def _classify_by_local_keywords(query: str) -> IntentClassification | None:
     )
 
 
-def _short_query_chitchat_fallback(query: str) -> IntentClassification | None:
-    """≤ SHORT_QUERY_FALLBACK_CHARS 字的短查询且未命中业务关键词时，默认归为 chitchat。
+# 包含实质业务追问/疑问特征的短句不应被无脑吞进 chitchat，必须放行给 utility 分类器
+_SUBSTANTIVE_SHORT_QUERY_MARKERS: tuple[str, ...] = (
+    "怎么", "如何", "多少", "几天", "多久", "何时", "哪里", "哪个", "哪些",
+    "谁", "为什么", "能否", "可以吗", "能不能", "上限", "额度", "比例", "期限", "条件",
+)
 
-    业务请求几乎都 >15 字（"帮我看看本月薪酬""差旅报销最多能报多少"），短 query 大概率是
-    "在吗""ok""hello?"这种零碎闲聊。这层兜底让所有短文本都走 chitchat fast-path，
-    避免主模型为一句问候等 25 秒。
+
+def _looks_like_substantive_inquiry(stripped: str) -> bool:
+    if any(marker in stripped for marker in _SUBSTANTIVE_SHORT_QUERY_MARKERS):
+        return True
+    # 典型多轮追问句式："那深圳呢" / "那北京的呢？"
+    clean = stripped.rstrip("？?。!！")
+    if clean.startswith("那") and clean.endswith("呢") and len(clean) >= 3:
+        return True
+    return False
+
+
+def _short_query_chitchat_fallback(query: str) -> IntentClassification | None:
+    """≤ SHORT_QUERY_FALLBACK_CHARS 字的零碎问候/应答(在吗/嗯/ok)默认归为 chitchat。
+
+    若短句带有明确疑问词或多轮指代追问特征（如“那深圳呢？”“谁审批？”），
+    不在此处截留，交由第三层轻量 utility 模型分类，防止把短业务问题误判成闲聊。
     """
     stripped = query.strip()
     if not stripped or len(stripped) > SHORT_QUERY_FALLBACK_CHARS:
+        return None
+    if _looks_like_substantive_inquiry(stripped):
         return None
     return IntentClassification(
         intent="chitchat",

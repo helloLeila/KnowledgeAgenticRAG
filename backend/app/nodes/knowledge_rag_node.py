@@ -14,6 +14,8 @@
 
 from __future__ import annotations
 
+import inspect
+
 from langchain_core.documents import Document
 
 from app.chains.rag_chain import run_retrieval_pipeline
@@ -46,39 +48,71 @@ async def knowledge_rag_node(state: dict) -> dict:
     # 未认证身份不能降级为开放检索策略。
     if not isinstance(user, CurrentUser):
         raise PermissionError("知识检索需要有效的登录用户身份")
-    # 3. 执行标准RAG检索流水线，获取包含答案、引用与调试信息的完整载荷
-    payload = await run_retrieval_pipeline(query, user=user)
+    # 3. 执行标准RAG检索流水线（在图编排内跳过阻塞式草稿生成，交由下游 generate_node 单次流式生成）
+    pipeline_params = inspect.signature(run_retrieval_pipeline).parameters
+    if "generate_answer" in pipeline_params:
+        payload = await run_retrieval_pipeline(query, user=user, generate_answer=False)
+    else:
+        payload = await run_retrieval_pipeline(query, user=user)
 
-    #  4. 构造旧版兼容格式：来源列表（供 grader_node 与 generate_node 兼容使用）
-    sources = [
-        {
-            "doc_id": c.doc_id,
-            "source_file": c.source_file,
-            "page_num": 1,
-            "department": "",
-            "score": 0.0,
-            "snippet": c.snippet,
-        }
-        for c in payload.citations
-    ]
+    # 建立 chunk_id / doc_id -> 完整候选映射，保留完整 content、真实 page_num、section_path 与 score，
+    # 避免被 180 字 snippet 截断。
+    raw_candidates = (
+        payload.retrieval_debug.reranked_top
+        if payload.retrieval_debug and payload.retrieval_debug.reranked_top
+        else []
+    )
+    candidate_by_chunk: dict[str, dict] = {}
+    candidate_by_doc: dict[str, dict] = {}
+    for item in raw_candidates:
+        if isinstance(item, dict):
+            cid = str(item.get("chunk_id", ""))
+            did = str(item.get("doc_id", ""))
+            if cid and cid not in candidate_by_chunk:
+                candidate_by_chunk[cid] = item
+            if did and did not in candidate_by_doc:
+                candidate_by_doc[did] = item
 
-    #  5. 构造旧版兼容格式：LangChain Document 列表（供 generate_node 兼容使用）
-    retrieved_docs = [
-        Document(
-            # 旧格式 content 字段使用 snippet，保持与之前一致；
-            # 新链路中 content 可能包含更完整文本，后续可考虑调整 generate_node 以利用更丰富的内容
-            page_content=c.snippet, 
-            metadata={
+    # 4. 构造来源列表（保留完整 content + 真实页码 + 章节路径 + 分数，同时兼容旧 snippet 字段）
+    sources = []
+    retrieved_docs = []
+    for c in payload.citations:
+        matched = candidate_by_chunk.get(c.chunk_id) or candidate_by_doc.get(c.doc_id) or {}
+        full_content = str(matched.get("content") or c.snippet)
+        page_num = int(matched.get("page_num", 1) or 1)
+        department = str(matched.get("department", ""))
+        doc_type = str(matched.get("doc_type", ""))
+        score = float(matched.get("score", 0.0) or 0.0)
+        section_path = c.section_path or str(matched.get("section_path", ""))
+
+        sources.append(
+            {
                 "doc_id": c.doc_id,
+                "chunk_id": c.chunk_id,
                 "source_file": c.source_file,
-                "page_num": 1,
-                "department": "",
-                "doc_type": "",
-                "score": 0.0, # 新链路中 score 可能由 RRF 或 rerank 提供，旧链路中默认为 0.0
-            },
+                "section_path": section_path,
+                "page_num": page_num,
+                "department": department,
+                "score": score,
+                "snippet": c.snippet,
+                "content": full_content,
+            }
         )
-        for c in payload.citations # 这里直接使用 citations 构建 retrieved_docs，保持与旧链路一致；后续可根据需要调整为使用 payload 中的其他字段
-    ]
+        retrieved_docs.append(
+            Document(
+                page_content=full_content,
+                metadata={
+                    "doc_id": c.doc_id,
+                    "chunk_id": c.chunk_id,
+                    "source_file": c.source_file,
+                    "section_path": section_path,
+                    "page_num": page_num,
+                    "department": department,
+                    "doc_type": doc_type,
+                    "score": score,
+                },
+            )
+        )
    # 6. 输出状态：给后面节点用的材料（答案、参考文档、来源、引用），新老格式并存，保证系统平滑兼容与升级
     """返回值：
     包含以下键的字典：

@@ -5,6 +5,8 @@ from __future__ import annotations
 from app.chains.response_chain import (
     CONTINUATION_MAX_ITERATIONS,
     CONTINUATION_THRESHOLD,
+    build_static_writer_system_prompt,
+    build_writer_dynamic_directives,
     build_writer_system_prompt,
     detect_length_request,
     format_style_clause,
@@ -168,3 +170,19 @@ def test_build_writer_system_prompt_business_intent_uses_markdown_style() -> Non
     prompt = build_writer_system_prompt(intent="knowledge", query="差旅政策", outline="")
     assert "markdown" in prompt
     assert "不要使用** markdown" not in prompt
+
+
+def test_static_writer_system_prompt_is_invariant_for_kv_cache() -> None:
+    """回归：静态 system prompt 不随 query/outline 变化，保护 Prefix KV Cache；动态约束走 directives。"""
+    s1 = build_static_writer_system_prompt(intent="knowledge")
+    s2 = build_static_writer_system_prompt(intent="knowledge")
+    assert s1 == s2
+    assert "段落规划" not in s1
+    assert "字数要求" not in s1
+
+    directives = build_writer_dynamic_directives(
+        query="写 600 字说明",
+        outline='第 1 段: 说明 {"city": "深圳"} 示例',
+    )
+    assert "600 字" in directives
+    assert '{"city": "深圳"}' in directives

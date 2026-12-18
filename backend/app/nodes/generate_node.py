@@ -217,9 +217,15 @@ async def generate_node(state: dict, runtime) -> dict:
     if state.get("travel_info"):
         context_parts.append(_format_context_block(state["travel_info"]))
     if state.get("sources"):
-        context_parts.append(
-            "\n".join(f"{item['source_file']} 第{item['page_num']}段：{item['snippet']}" for item in state["sources"])
-        )
+        formatted_sources: list[str] = []
+        for idx, item in enumerate(state["sources"], start=1):
+            src = item.get("source_file", "")
+            sec = item.get("section_path", "")
+            page = item.get("page_num", 1)
+            body = item.get("content") or item.get("snippet", "")
+            loc = f"{src} {sec}（第{page}页/段）".strip() if sec else f"{src} 第{page}页/段"
+            formatted_sources.append(f"[C{idx}] {loc}：{body}")
+        context_parts.append("\n\n".join(formatted_sources))
 
     final_answer = await stream_final_answer(
         query=state["query"],

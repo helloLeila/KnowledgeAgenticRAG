@@ -41,7 +41,7 @@ from app.models.knowledge_retrieval import (
 from app.services.access_policy_service import resolve_access_policy
 from app.services.knowledge_service import get_knowledge_service
 from app.services.query_rewrite_service import QueryRewriteService, is_hyde_eligible
-from app.vectorstore.milvus_client import KnowledgeVectorStore
+from app.vectorstore.milvus_client import KnowledgeVectorStore, get_knowledge_vectorstore
 
 
 class KnowledgeRetriever(BaseRetriever):
@@ -186,6 +186,7 @@ async def run_retrieval_pipeline(
     user: CurrentUser | None = None,
     vectorstore: KnowledgeVectorStore | None = None,
     history_lookup: bool = False,
+    generate_answer: bool = True,
 ) -> KnowledgeAnswerPayload:
     """执行企业 RAG 检索链路。
 
@@ -217,11 +218,12 @@ async def run_retrieval_pipeline(
     if not history_lookup:
         history_lookup = _detect_history_lookup(query)
 
-    # 2. ACL
-    access_policy = resolve_access_policy(user) if user is not None else None
+    # 2. ACL（传入全量 metadata，确保 hr_admin / knowledge_admin 可正确解析 private 文档列表）
+    all_docs = get_knowledge_service().list_documents() if user is not None else None
+    access_policy = resolve_access_policy(user, all_documents=all_docs) if user is not None else None
 
-    # 3. Hybrid Retrieval + Fallback
-    vs = vectorstore or KnowledgeVectorStore()
+    # 3. Hybrid Retrieval + Fallback（默认复用全局单例，避免新建空实例丢失内存/本地索引）
+    vs = vectorstore or get_knowledge_vectorstore()
 
     def _execute_search(rewrite: QueryRewriteResult) -> list[dict[str, Any]]:
         """封装单次检索调用，供 fallback 阶段复用。"""
@@ -257,27 +259,29 @@ async def run_retrieval_pipeline(
     # 4. Citation 打包
     citations = _build_citations(candidates)
 
-    # 5. Grounded Answer（首版简化）
-    # 低置信度判定：rerank 后候选 < 3 时不硬答，返回保守回答
+    # 5. Grounded Answer
+    # 当由 LangGraph knowledge_rag_node 调用时传 generate_answer=False，跳过此处同步非流式主模型生成，
+    # 避免一次问答串行触发两次主模型全文生成（检索层 + generate_node 流式层）。
     low_confidence_threshold = 3
     answer = ""
-    if len(candidates) >= low_confidence_threshold:
-        context_chunks = _build_context_chunks(candidates[:5])
-        context = "\n\n".join(context_chunks)
+    if generate_answer:
+        if len(candidates) >= low_confidence_threshold:
+            context_chunks = _build_context_chunks(candidates[:5])
+            context = "\n\n".join(context_chunks)
 
-        llm = get_chat_model(temperature=0.1, tags=["rag_answer"])
-        if llm is not None:
-            prompt = ChatPromptTemplate.from_template(
-                "你是企业知识库助手。请只依据给定上下文回答。\n\n问题：{question}\n\n上下文：\n{context}"
-            )
-            chain = prompt | llm | StrOutputParser()
-            answer = await chain.ainvoke({"question": query, "context": context})
-    elif candidates:
-        # 有候选但不足 3 条，低置信度，返回保守回答
-        answer = "找到少量相关内容，但信息不足以给出准确回答，建议联系相关部门确认。"
-    else:
-        # 无候选，返回保守回答
-        answer = "暂无相关资料，请尝试换一种方式提问。"
+            llm = get_chat_model(temperature=0.1, tags=["rag_answer"])
+            if llm is not None:
+                prompt = ChatPromptTemplate.from_template(
+                    "你是企业知识库助手。请只依据给定上下文回答。\n\n问题：{question}\n\n上下文：\n{context}"
+                )
+                chain = prompt | llm | StrOutputParser()
+                answer = await chain.ainvoke({"question": query, "context": context})
+        elif candidates:
+            # 有候选但不足 3 条，低置信度，返回保守回答
+            answer = "找到少量相关内容，但信息不足以给出准确回答，建议联系相关部门确认。"
+        else:
+            # 无候选，返回保守回答
+            answer = "暂无相关资料，请尝试换一种方式提问。"
 
     # 6. Debug Trace
     debug = RetrievalDebugTrace(

@@ -32,6 +32,21 @@
 | **P1** | **单意图路由局限（缺复合业务闭环）** | `backend/app/agents/office_assistant_graph.py:163-177` | 单轮请求只能进一个业务分支，无法在一个任务里完成“先查差标 RAG → 再带预算约束执行商旅下单与审批”。 |
 | **P1/P2** | **CI 门禁缺失与仓库卫生问题** | 无 `.github/workflows/`；根目录 `requirements.txt` 未锁全量依赖；Git 含 `chat_history.json`、`business_demo.db`、`.vscode/.env`、`test_bocha*.py`、`memohub/` | 35+ 测试没有 PR 自动门禁；运行态二进制/历史文件与无关模块混入业务主仓，影响工程专业度。 |
 
+### 1.3 二轮调用链深审补充项（2026-12-18 架构与面试视角）
+
+| 状态 | 深层问题 | 源码位置 | 说明与进展 |
+| :---: | :--- | :--- | :--- |
+| ✅ **已修复** | **知识问答触发两次主模型全文生成** | `backend/app/nodes/knowledge_rag_node.py`<br>`backend/app/chains/rag_chain.py` | `knowledge_rag_node` 现已传 `generate_answer=False` 跳过检索层同步非流式生成，统一交由 `generate_node` 单次流式输出，砍掉重复首字等待。 |
+| ✅ **已修复** | **新旧兼容转换把正文截断为 180 字 `snippet` 且丢页码** | `backend/app/nodes/knowledge_rag_node.py`<br>`backend/app/nodes/generate_node.py` | 已改为从 `reranked_top` 透传完整 `content`、真实 `page_num`、`section_path` 与 `score`，不再硬编码 `page_num=1` 和 180 字残片。 |
+| ✅ **已修复** | **`rag_chain` 新建空 VectorStore & 漏传管理员 `all_documents`** | `backend/app/chains/rag_chain.py` | 已改为默认复用 `get_knowledge_vectorstore()` 全局单例，并向 `resolve_access_policy` 传入全量 `all_documents` 修复管理员 `private` 文档权限。 |
+| ✅ **已修复** | **≤15 字短业务问句/追问被误判为 `chitchat` 闲聊** | `backend/app/chains/intent_chain.py` | 已扩充高频企业关键词，并对含疑问词或“那XX呢”追问句式的短句禁止闲聊截留，放行至 `utility` 轻量分类器。 |
+| ✅ **已修复** | **动态大纲拼入 System Prompt 破坏 Prefix KV Cache** | `backend/app/chains/response_chain.py` | 新增 `build_static_writer_system_prompt()` 保持 `system` 恒定，动态 `outline` 与字数要求通过 `human` 模板变量注入（同时消除 `{}` 模板注入报错）。 |
+| ✅ **已落地** | **真实公开文档 Manifest 链路与 24 题离线基线评测** | `backend/scripts/fetch_real_docs.py`<br>`backend/scripts/ingest_real_docs.py`<br>`backend/scripts/eval_real_docs.py` | 已接入 20 份真实法规与 FinanceBench 财报 PDF（449 chunks），修复 chunk ACL 字段漏写，实测 0 越权、0 旧版违规。 |
+| ⏳ **待实施** | **流式吐字与后置 `hallucination_check_node` 重写冲突** | `backend/app/agents/office_assistant_graph.py`<br>`backend/app/nodes/hallucination_check_node.py` | `generate_node` 已实时 `push_token` 到前端，后置打回重跑会导致前端拼出两段文本；需在 PR-4 引入 SSE `message_reset` 事件或前置证据门禁。 |
+| ⏳ **待实施** | **多轮对话状态无历史窗口（单轮失忆）** | `backend/app/services/chat_service.py`<br>`backend/app/services/query_rewrite_service.py` | 需在 `GraphState` 注入最近 3–5 轮窗口 + 远期摘要 Compaction，先做多轮指代消解再进意图路由与检索。 |
+| ⏳ **待实施** | **知识上传路由未接 `KnowledgeIngestionService` 且全量重建** | `backend/app/api/routes/knowledge.py`<br>`backend/app/services/knowledge_service.py` | `/api/knowledge/upload` 仍调旧 `800/150` 逻辑且每次上传/删除全库 `rebuild_index()`，同时缺文件大小上限与文件名清洗。 |
+| ⏳ **待实施** | **GET SSE URL 明文暴露 JWT & 账号不可撤销 & Trace 缺 PII 脱敏** | `backend/app/api/routes/chat.py:72`<br>`backend/app/api/deps.py:20`<br>`backend/app/services/auth_service.py` | 需下线 URL `access_token` 参数统一走 `POST + Authorization Header`；账号与 Refresh Session 落库支持吊销；LangSmith Trace 增加身份证/手机号/薪酬脱敏钩子与用户级 RPM/TPM 限流。 |
+
 ---
 
 ## 二、分 PR 代码级改造实施方案

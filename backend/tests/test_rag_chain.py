@@ -237,3 +237,50 @@ class TestRagChainCompatibility:
         """sources 字段为列表类型。"""
         result = asyncio.run(run_rag_chain("测试查询"))
         assert isinstance(result["sources"], list)
+
+
+class TestRetrievalOnlyAndAdminPrivateACL:
+    """回归：检索链路跳过双重 LLM 生成、复用全局单例并传入管理员 private 文档列表。"""
+
+    def test_generate_answer_false_skips_blocking_llm(self, vectorstore: KnowledgeVectorStore, monkeypatch) -> None:
+        def fail_if_llm_called(*args, **kwargs):
+            raise AssertionError("generate_answer=False must not initialize main chat LLM")
+
+        monkeypatch.setattr("app.chains.rag_chain.get_chat_model", fail_if_llm_called)
+        result = asyncio.run(
+            run_retrieval_pipeline("报销流程", vectorstore=vectorstore, generate_answer=False)
+        )
+        assert result.answer == ""
+        assert len(result.citations) >= 1
+
+    def test_admin_user_resolves_private_doc_acl_in_pipeline(self, monkeypatch) -> None:
+        from langchain_core.documents import Document
+        from app.core.security import CurrentUser
+
+        vs = KnowledgeVectorStore()
+        vs._records = [
+            Document(
+                page_content="董事会高管股权治理专章规定",
+                metadata={
+                    "status": "active",
+                    "is_latest": True,
+                    "doc_id": "priv-doc-1",
+                    "chunk_id": "priv-doc-1-c1",
+                    "source_file": "治理规定.md",
+                    "visibility_scope": "private",
+                    "owner_user_id": "other-owner",
+                    "page_num": 3,
+                },
+            )
+        ]
+
+        class FakeKnowledgeService:
+            def list_documents(self):
+                return [{"doc_id": "priv-doc-1", "visibility_scope": "private", "owner_user_id": "other-owner"}]
+
+        monkeypatch.setattr("app.chains.rag_chain.get_knowledge_service", lambda: FakeKnowledgeService())
+        monkeypatch.setattr("app.chains.rag_chain.get_knowledge_vectorstore", lambda: vs)
+
+        admin = CurrentUser(sub="admin-1", username="admin", name="Admin", role="hr_admin", department="HR")
+        payload = asyncio.run(run_retrieval_pipeline("董事会高管股权治理", user=admin, generate_answer=False))
+        assert [c.doc_id for c in payload.citations] == ["priv-doc-1"]
