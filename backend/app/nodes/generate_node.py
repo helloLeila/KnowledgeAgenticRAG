@@ -146,7 +146,7 @@ def _structured_direct_answer(intent: str, structured_data: dict[str, Any], trav
             return None
         return prefix + "，".join(details) + "。"
 
-    if intent == "travel":
+    if intent in {"travel", "travel_with_policy"}:
         order = structured_data.get("travel_order") if structured_data else None
         if isinstance(order, dict):
             summary = order.get("itinerary_summary") or ""
@@ -226,6 +226,8 @@ async def generate_node(state: dict, runtime) -> dict:
             loc = f"{src} {sec}（第{page}页/段）".strip() if sec else f"{src} 第{page}页/段"
             formatted_sources.append(f"[C{idx}] {loc}：{body}")
         context_parts.append("\n\n".join(formatted_sources))
+    if state.get("grounding_feedback"):
+        context_parts.append(f"【忠实度修正要求】上一版草稿未通过依据核验：{state['grounding_feedback']}。")
 
     final_answer = await stream_final_answer(
         query=state["query"],

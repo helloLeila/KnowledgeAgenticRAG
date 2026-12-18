@@ -39,3 +39,12 @@ class RenameSessionResponse(BaseModel):
 
     session_id: str
     title: str
+
+
+class ChatResumeRequest(BaseModel):
+    """高危写操作（如商旅下单）人工确认恢复请求。"""
+
+    session_id: str
+    approval_id: str
+    approved: bool
+    reason: str = ""

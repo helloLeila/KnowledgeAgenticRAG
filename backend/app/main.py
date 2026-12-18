@@ -9,7 +9,11 @@ from app.api.router import api_router
 from app.core.config import get_settings
 from app.core.lifespan import app_lifespan
 from app.core.logging import configure_logging
-from app.core.middleware import RequestLoggingMiddleware, global_exception_handler
+from app.core.middleware import (
+    RequestLoggingMiddleware,
+    SlidingWindowRateLimitMiddleware,
+    global_exception_handler,
+)
 
 
 def create_app() -> FastAPI:
@@ -36,7 +40,8 @@ def create_app() -> FastAPI:
         allow_headers=["*"],                  # 允许所有请求头
     )
     
-    # 5. 注册自定义请求日志中间件
+    # 5. 注册滑动窗口限流与请求脱敏日志中间件
+    application.add_middleware(SlidingWindowRateLimitMiddleware)
     application.add_middleware(RequestLoggingMiddleware)
     
     # 6. 注册全局异常处理器

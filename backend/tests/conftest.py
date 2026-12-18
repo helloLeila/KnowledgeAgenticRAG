@@ -38,10 +38,39 @@ TEST_ISOLATED_ENV_KEYS = [
 
 
 @pytest.fixture(autouse=True)
-def clear_settings_cache(monkeypatch: pytest.MonkeyPatch) -> None:
-    """每个测试前后都隔离运行时环境，保证 monkeypatch 立即生效。"""
+def clear_settings_cache(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """每个测试前后都隔离运行时环境与数据文件，保证测试幂等且绝不污染工作区真实数据或因缺失本地 .db 在 CI 失败。"""
     for key in TEST_ISOLATED_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
+
+    # 将聊天历史与演示 SQLite 库隔离到每个测试独立的 tmp_path，既防止污染工作区 chat_history.json，
+    # 也保证在干净 GitHub Actions CI（未提交二进制 .db）下自动拥有完整的演示种子数据。
+    isolated_history = tmp_path / "test_chat_history.json"
+    isolated_db = tmp_path / "test_business_demo.db"
+    monkeypatch.setenv("CHAT_HISTORY_PATH", str(isolated_history))
+    monkeypatch.setenv("BUSINESS_DB_PATH", str(isolated_db))
+    monkeypatch.setenv("BUSINESS_DB_BACKEND", "sqlite")
+
     get_settings.cache_clear()
+
+    from app.core.database import seed_business_database
+    from app.services.auth_service import get_auth_service
+    from app.services.business_db_service import get_business_database_service
+    from app.services.chat_service import get_chat_service
+    from app.services.history_service import get_history_service
+
+    get_business_database_service.cache_clear()
+    get_history_service.cache_clear()
+    get_auth_service.cache_clear()
+    get_chat_service.cache_clear()
+    seed_business_database()
+    # seed 完成后必须再次清空 get_settings 缓存，确保测试函数体内调用 monkeypatch.setenv(...) 能重新构造最新 Settings！
+    get_settings.cache_clear()
+
     yield
+
     get_settings.cache_clear()
+    get_business_database_service.cache_clear()
+    get_history_service.cache_clear()
+    get_auth_service.cache_clear()
+    get_chat_service.cache_clear()

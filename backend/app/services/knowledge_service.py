@@ -14,6 +14,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.core.config import get_settings
 from app.models.knowledge import VisibilityScope
+from app.services.knowledge_ingestion_service import DocumentParser, KnowledgeIngestionService
 from app.services.metadata_migration_service import migrate_document_metadata, needs_migration
 from app.services.seed_data import SEED_DOCUMENTS
 from app.vectorstore.milvus_client import get_knowledge_vectorstore
@@ -30,6 +31,15 @@ class KnowledgeService:
             self._metadata_path.write_text("[]", encoding="utf-8")
         self._migrate_metadata_if_needed()
         self._ensure_seed_documents()
+        self.ensure_index_ready()
+
+    def ensure_index_ready(self) -> None:
+        """轻量就绪检查：优先从已持久化的本地索引毫秒级恢复，仅在无索引时才执行全量构建。"""
+        vs = get_knowledge_vectorstore()
+        if vs._records:
+            return
+        if vs.load_local_index_if_present():
+            return
         self.rebuild_index()
 
     def _migrate_metadata_if_needed(self) -> None:
@@ -54,23 +64,26 @@ class KnowledgeService:
         return json.loads(self._metadata_path.read_text(encoding="utf-8"))
 
     def upload_document(self, filename: str, content: bytes, department: str) -> dict[str, object]:
-        """保存并索引上传文档。"""
-        extension = Path(filename).suffix.lower().replace(".", "") or "txt"
-        doc_id = f"doc-{uuid4().hex[:12]}"
-        file_path = self._settings.upload_dir / f"{doc_id}-{filename}"
-        file_path.write_bytes(content)
-        chunk_count = self._register_document(file_path=file_path, doc_id=doc_id, department=department, doc_type=extension)
-        self.rebuild_index()
+        """统一委托给 KnowledgeIngestionService（512/128 策略 + checksum + 按 doc_id 增量索引），消除旧双轨实现。"""
+        safe_name = Path(filename or "untitled.txt").name
+        ingestion = KnowledgeIngestionService()
+        result = ingestion.ingest(
+            filename=safe_name,
+            content=content,
+            department=department,
+            title=Path(safe_name).stem,
+            visibility_scope=VisibilityScope.DEPARTMENT,
+        )
         return {
-            "doc_id": doc_id,
-            "filename": filename,
-            "chunk_count": chunk_count,
+            "doc_id": result.doc_id,
+            "filename": safe_name,
+            "chunk_count": result.chunk_count,
             "department": department,
-            "indexed": True,
+            "indexed": result.status == "active",
         }
 
     def delete_document(self, doc_id: str) -> bool:
-        """删除文档。"""
+        """删除文档元数据与原始文件，并按 doc_id 增量清理向量索引（不再触发 O(N) 全库重建）。"""
         metadata = self.list_documents()
         remaining = [item for item in metadata if item["doc_id"] != doc_id]
         deleted = len(remaining) != len(metadata)
@@ -79,7 +92,7 @@ class KnowledgeService:
         self._metadata_path.write_text(json.dumps(remaining, ensure_ascii=False, indent=2), encoding="utf-8")
         for file_path in self._settings.upload_dir.glob(f"{doc_id}-*"):
             file_path.unlink(missing_ok=True)
-        self.rebuild_index()
+        get_knowledge_vectorstore().remove_document_chunks(doc_id)
         return True
 
     def search(self, query: str, *, department: str | None = None, doc_type: str | None = None) -> list[dict[str, object]]:
@@ -203,26 +216,28 @@ class KnowledgeService:
         visibility_scope: str = VisibilityScope.DEPARTMENT.value,
         owner_user_id: str = "",
     ) -> list[Document]:
-        loader = UnstructuredFileLoader(str(file_path))
-        raw_documents = loader.load()
-        splitter = RecursiveCharacterTextSplitter(chunk_size=800, chunk_overlap=150)
-        split_documents = splitter.split_documents(raw_documents)
-        for index, document in enumerate(split_documents, start=1):
-            document.metadata.update(
-                {
-                    "doc_id": doc_id,
-                    "source_file": file_path.name,
-                    "page_num": index,
-                    "department": department,
-                    "upload_time": upload_time,
-                    "doc_type": doc_type,
-                    "owner_user_id": owner_user_id,
-                    "status": "active",
-                    "visibility_scope": visibility_scope,
-                    "is_latest": True,
-                }
-            )
-        return split_documents
+        """统一复用 DocumentParser（512/128 规范切分 + Markdown/PDF 原生页码与标题提取）；若单测传入虚拟路径并 monkeypatch UnstructuredFileLoader，自动兼容。"""
+        parser = DocumentParser()
+        if file_path.exists():
+            raw_documents, section_paths = parser.parse(file_path, doc_type)
+        else:
+            raw_documents = UnstructuredFileLoader(str(file_path)).load()
+            section_paths = [None for _ in raw_documents]
+        strategy = parser._resolver.resolve(doc_type, file_path.stem)
+        return parser.split(
+            raw_documents,
+            section_paths,
+            doc_id=doc_id,
+            file_path=file_path,
+            department=department,
+            doc_type=doc_type,
+            upload_time=upload_time,
+            chunking_strategy=strategy,
+            visibility_scope=visibility_scope,
+            owner_user_id=owner_user_id,
+            status="active",
+            is_latest=True,
+        )
 
 
 @lru_cache

@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import logging
+import os
 from dataclasses import dataclass
-from functools import lru_cache
 from typing import Any, TypedDict
+from urllib.parse import quote_plus
 
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
+from app.core.config import get_settings
 from app.core.security import CurrentUser
+
+logger = logging.getLogger(__name__)
 from app.models.domain import GraphBlueprint
 from app.nodes.auth_check_node import auth_check_node, route_after_auth
 from app.nodes.generate_node import generate_node
@@ -30,6 +35,7 @@ class GraphState(TypedDict, total=False):
 
     session_id: str
     query: str
+    chat_history: list[dict[str, str]]
     current_user: CurrentUser
     client_ip: str | None
     intent: str
@@ -45,7 +51,6 @@ class GraphState(TypedDict, total=False):
     artifacts: list[dict[str, Any]]
     travel_info: dict[str, Any]
     # 写作类长请求由 planner_node 产出的段落大纲，generate_node 会读这个字段决定是否分段展开。
-    # 字段为空字符串或缺失都视为'无大纲'，generate 走原逻辑。
     outline: str
     final_answer: str
     sources: list[dict[str, Any]]
@@ -53,6 +58,7 @@ class GraphState(TypedDict, total=False):
     relevant: bool
     retrieval_score: float
     grounded: bool
+    grounding_feedback: str
 
 
 @dataclass
@@ -72,6 +78,7 @@ def _status_label_for_state(default_label: str, step: str, state: GraphState) ->
         "salary": "整理薪酬结果",
         "personal": "整理个人信息",
         "travel": "确认商旅订单",
+        "travel_with_policy": "核对差标并确认订单",
         "knowledge": "综合制度内容",
         "chitchat": "撰写正文",
     }
@@ -121,13 +128,66 @@ def _with_status(
     return wrapped
 
 
-@lru_cache
-def get_office_assistant_graph():
-    """编译并缓存 LangGraph 实例。"""
+# 全局 Checkpointer 状态：优先使用 AsyncPostgresSaver 支持多副本与挂起恢复，离线/测试平滑回退 InMemorySaver
+_active_checkpointer: Any = InMemorySaver()
+_active_checkpointer_name: str = "InMemorySaver"
+_pg_pool: Any = None
+_compiled_graph: Any = None
+
+
+async def init_checkpointer() -> str:
+    """在应用 lifespan 启动期尝试建立 PostgreSQL Checkpointer 连接池，不可达时安全降级内存 Saver。"""
+    global _active_checkpointer, _active_checkpointer_name, _pg_pool, _compiled_graph
+    settings = get_settings()
+    if os.environ.get("TONGTONG_TESTING") == "1" or settings.normalized_business_db_backend == "sqlite":
+        _compiled_graph = build_office_assistant_graph(_active_checkpointer)
+        return _active_checkpointer_name
+
+    try:
+        from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
+        from psycopg_pool import AsyncConnectionPool
+
+        user = quote_plus(settings.postgres_user)
+        password = quote_plus(settings.postgres_password)
+        conninfo = f"postgresql://{user}:{password}@{settings.postgres_host}:{settings.postgres_port}/{settings.postgres_db}"
+        pool = AsyncConnectionPool(
+            conninfo=conninfo,
+            max_size=10,
+            open=False,
+            kwargs={"autocommit": True, "prepare_threshold": 0},
+        )
+        await pool.open(wait=True, timeout=float(settings.postgres_connect_timeout_seconds))
+        saver = AsyncPostgresSaver(pool)
+        await saver.setup()
+        _pg_pool = pool
+        _active_checkpointer = saver
+        _active_checkpointer_name = "AsyncPostgresSaver"
+        _compiled_graph = build_office_assistant_graph(_active_checkpointer)
+        logger.info("LangGraph AsyncPostgresSaver 初始化成功")
+    except Exception as exc:
+        if settings.app_env == "production" and settings.normalized_business_db_backend == "postgres":
+            raise
+        logger.info("PostgreSQL Checkpointer 未启用，使用 InMemorySaver：%s", exc)
+        _active_checkpointer = InMemorySaver()
+        _active_checkpointer_name = "InMemorySaver"
+        _compiled_graph = build_office_assistant_graph(_active_checkpointer)
+    return _active_checkpointer_name
+
+
+async def close_checkpointer() -> None:
+    """在应用关闭时优雅释放 PostgreSQL Checkpointer 连接池。"""
+    global _pg_pool
+    if _pg_pool is not None:
+        try:
+            await _pg_pool.close()
+        except Exception:
+            pass
+        _pg_pool = None
+
+
+def build_office_assistant_graph(checkpointer: Any | None = None):
+    """按指定 Checkpointer 编译 LangGraph 工作流（便于生产注入 AsyncPostgresSaver 或单测注入隔离 Saver）。"""
     builder = StateGraph(GraphState, context_schema=GraphRuntimeContext)
-    # 先注册节点，再声明边。
-    # 这样读代码时能先看到“有哪些步骤”，再看“步骤怎么流转”。
-    # 每个节点都经 _with_status 包一层，把"现在在做什么"实时同步给前端气泡。
     builder.add_node(
         "intent_router_node",
         _with_status(intent_router_node, step="intent", label="理解需求"),
@@ -160,22 +220,21 @@ def get_office_assistant_graph():
         "travel_booking_node",
         _with_status(travel_booking_node, step="travel", label="处理差旅请求"),
     )
-    # planner_node 仅对 chitchat + 长字数请求实质规划，其余请求是 pass-through，
-    # 所以放心地把 chitchat 路径都串过它，不会增加无关请求的延迟。
     builder.add_node(
         "planner_node",
         _with_status(planner_node, step="plan", label="规划回答结构", takes_runtime=True),
     )
-    # generate_node 需要 runtime（拿 streamer 去流 token），单独走 takes_runtime=True。
     builder.add_node(
         "generate_node",
         _with_status(generate_node, step="generate", label="生成正文", takes_runtime=True),
     )
-    # hallucination_check_node 通常毫秒级，不 push status 避免多余噪声。
-    builder.add_node("hallucination_check_node", hallucination_check_node)
+    # hallucination_check_node 接收 runtime 以在触发重写/兜底时通过 streamer.push_reset 清空前端旧草稿
+    async def _hallucination_with_runtime(state: GraphState, runtime: Runtime[GraphRuntimeContext]):
+        return await hallucination_check_node(state, runtime)
+
+    builder.add_node("hallucination_check_node", _hallucination_with_runtime)
 
     builder.add_edge(START, "intent_router_node")
-    # 第一层路由先按意图拆业务主路径。
     builder.add_conditional_edges(
         "intent_router_node",
         route_by_intent,
@@ -184,13 +243,10 @@ def get_office_assistant_graph():
             "auth_check_node": "auth_check_node",
             "travel_booking_node": "travel_booking_node",
             "web_search_node": "web_search_node",
-            # chitchat / 写作类现在统一先过 planner_node 做长输出规划；
-            # 短查询/无字数要求时 planner 是 pass-through，几乎零开销。
             "planner_node": "planner_node",
         },
     )
     builder.add_edge("planner_node", "generate_node")
-    # 第二层路由专门处理敏感数据的权限判断。
     builder.add_conditional_edges(
         "auth_check_node",
         route_after_auth,
@@ -201,13 +257,14 @@ def get_office_assistant_graph():
         },
     )
     builder.add_edge("knowledge_rag_node", "grader_node")
-    # 知识库命中的内容先过相关性判断，不够再走补充路径。
+    # 支持普通知识问答（generate / web_search）以及复合任务（travel_with_policy -> travel_booking_node）
     builder.add_conditional_edges(
         "grader_node",
         route_after_grade,
         {
             "generate_node": "generate_node",
             "web_search_node": "web_search_node",
+            "travel_booking_node": "travel_booking_node",
         },
     )
     builder.add_edge("web_search_node", "generate_node")
@@ -215,7 +272,6 @@ def get_office_assistant_graph():
     builder.add_edge("personal_info_node", "generate_node")
     builder.add_edge("travel_booking_node", "generate_node")
     builder.add_edge("generate_node", "hallucination_check_node")
-    # 最终回答生成后再做一次可信度检查，必要时允许重试。
     builder.add_conditional_edges(
         "hallucination_check_node",
         route_after_hallucination_check,
@@ -224,7 +280,16 @@ def get_office_assistant_graph():
             END: END,
         },
     )
-    return builder.compile(checkpointer=InMemorySaver(), name="office_assistant_graph")
+    saver = checkpointer if checkpointer is not None else _active_checkpointer
+    return builder.compile(checkpointer=saver, name="office_assistant_graph")
+
+
+def get_office_assistant_graph():
+    """获取当前已编译的 LangGraph 实例（自动跟随 init_checkpointer 切换持久化后端）。"""
+    global _compiled_graph
+    if _compiled_graph is None:
+        _compiled_graph = build_office_assistant_graph(_active_checkpointer)
+    return _compiled_graph
 
 
 def build_graph_blueprint() -> GraphBlueprint:
@@ -253,7 +318,7 @@ def build_graph_blueprint() -> GraphBlueprint:
                 "planner_node",
             ],
             "knowledge_rag_node": ["grader_node"],
-            "grader_node": ["generate_node", "web_search_node"],
+            "grader_node": ["generate_node", "web_search_node", "travel_booking_node"],
             "auth_check_node": ["salary_query_node", "personal_info_node", "generate_node"],
             "salary_query_node": ["generate_node"],
             "personal_info_node": ["generate_node"],
@@ -262,6 +327,6 @@ def build_graph_blueprint() -> GraphBlueprint:
             "generate_node": ["hallucination_check_node"],
             "hallucination_check_node": ["generate_node", "__end__"],
         },
-        features=["routing", "checkpoint", "conditional_edges", "retry_guard", "streaming"],
-        checkpoint="InMemorySaver",
+        features=["routing", "checkpoint", "conditional_edges", "retry_guard", "streaming", "hitl_interrupt", "composite_plan"],
+        checkpoint=_active_checkpointer_name,
     )

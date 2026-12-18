@@ -343,6 +343,7 @@ class MemoHubTests(unittest.TestCase):
         self.assertEqual(status["due"], status["sent"])
         self.assertEqual(self.agent.resume()["project"]["version"], newer["version"])
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS libsandbox.dylib process isolation only")
     def test_private_process_cannot_connect_to_network(self):
         """在独立进程验证私密运行时拒绝建立网络连接。"""
         script = ("import socket\nfrom pathlib import Path\nfrom memohub.storage import isolate\n"
@@ -352,6 +353,7 @@ class MemoHubTests(unittest.TestCase):
         result = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0)
 
+    @unittest.skipUnless(sys.platform == "darwin", "macOS libsandbox.dylib process isolation only")
     def test_shared_process_cannot_read_private_files(self):
         """在独立进程验证共享运行时不能读取私密库文件。"""
         private_file = self.root / "Private/only-private.md"
@@ -392,11 +394,24 @@ class MemoHubTests(unittest.TestCase):
 
     def test_import_preserves_an_obsidian_edit(self):
         """确认重导入可保存源版本供比较，但不会覆盖 Obsidian 手改。"""
-        imported = seed(self.root)
+        default_demo = Path(__file__).resolve().parents[2] / "docs/handoffs/memohub/obsidian-demo/Projects/memohub"
+        if default_demo.exists():
+            demo_source = default_demo
+        else:
+            # CI / Linux 克隆环境未附带本地未入库的 obsidian-demo 目录时，在临时目录构造等价的 16 篇合规源笔记
+            demo_source = self.home / "obsidian-demo" / "Projects" / "memohub"
+            demo_source.mkdir(parents=True, exist_ok=True)
+            (demo_source / "PROJECT.md").write_text("---\nproject_id: memohub\nkind: project\nstatus: active\ntitle: MemoHub\n---\n\n初始项目摘要。\n", encoding="utf-8")
+            for idx in range(1, 16):
+                (demo_source / f"note-{idx:02d}.md").write_text(
+                    f"---\nproject_id: memohub\nkind: decision\nstatus: active\ntitle: Note {idx}\n---\n\n笔记正文 {idx}。\n",
+                    encoding="utf-8",
+                )
+        imported = seed(self.root, source=demo_source)
         self.assertEqual(imported, {"copied": 16, "conflicts": 0})
         path = self.root / "Private/Projects/memohub/PROJECT.md"
         path.write_text(path.read_text() + "\n本机编辑保留。\n", encoding="utf-8")
-        result = seed(self.root)
+        result = seed(self.root, source=demo_source)
         self.assertEqual(result["copied"], 0)
         self.assertEqual(result["conflicts"], 1)
         self.assertIn("本机编辑保留。", path.read_text())

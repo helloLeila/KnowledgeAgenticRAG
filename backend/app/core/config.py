@@ -165,6 +165,26 @@ class Settings(BaseSettings):
     travel_api_auth_token: str = ""
     travel_api_timeout_seconds: float = 10.0
     travel_api_fallback_enabled: bool = True
+    # 商旅高危写操作前是否强制触发 LangGraph interrupt() 人工确认（生产环境强制开启）
+    travel_require_approval: bool = False
+
+    # ===== 安全、限流与文件上传边界配置 =====
+    # 是否允许在 URL Query 参数中携带 access_token（仅开发调试兼容 EventSource；生产环境强制禁用）
+    allow_query_access_token: bool = True
+    # 单文件上传最大体积（MB），超出直接拒绝读取，防止大文件打爆容器内存 OOM
+    max_upload_size_mb: int = 20
+    # 单用户/单 IP 每分钟请求速率上限（0 表示关闭限流）
+    rate_limit_rpm: int = 180
+
+    # ===== Rerank 与答案忠实度（Groundedness）校验配置 =====
+    # 可选值：auto / dashscope / openai_compatible / lexical_hybrid / none
+    rerank_provider: str = "auto"
+    rerank_model: str = "gte-rerank-v2"
+    rerank_api_url: str = ""
+    rerank_api_key: str = ""
+    rerank_timeout_seconds: float = 3.0
+    rerank_min_score: float = 0.0
+    enable_grounding_check: bool = True
 
     # ===== 企业知识库 RAG 核心配置 =====
     knowledge_chunk_size: int = 512
@@ -265,7 +285,11 @@ class Settings(BaseSettings):
     @property
     def bocha_enabled(self) -> bool:
         """是否配置了 Bocha API key。留空时 web_research_write 会降级到 direct_write。"""
-        return bool(self.bocha_api_key.strip())
+        if self.bocha_api_key.strip():
+            return True
+        if os.getenv("TONGTONG_TESTING") == "1":
+            return bool(os.getenv("BOCHA_API_KEY", "").strip())
+        return False
 
     @property
     def normalized_business_db_backend(self) -> str:

@@ -11,6 +11,7 @@ from app.api.deps import get_current_user
 from app.core.security import CurrentUser
 from app.models.chat import (
     ChatHistoryResponse,
+    ChatResumeRequest,
     ChatStreamRequest,
     DeleteSessionResponse,
     RenameSessionRequest,
@@ -59,12 +60,28 @@ async def chat_stream(
     request: Request,
     current_user: CurrentUser = Depends(get_current_user),
 ) -> StreamingResponse:
-    """通过 POST 发起 SSE 对话流。"""
+    """通过 POST 发起 SSE 对话流（推荐生产路径：凭证走 Authorization Header，不落访问日志）。"""
     generator = get_chat_service().create_stream_generator(
         session_id=payload.session_id,
         query=payload.query,
         current_user=current_user,
         client_ip=_extract_client_ip(request),
+    )
+    return StreamingResponse(generator, media_type="text/event-stream")
+
+
+@router.post("/resume")
+async def chat_resume(
+    payload: ChatResumeRequest,
+    current_user: CurrentUser = Depends(get_current_user),
+) -> StreamingResponse:
+    """恢复处于人工审批挂起（LangGraph interrupt）状态的会话流。"""
+    generator = get_chat_service().create_resume_stream_generator(
+        session_id=payload.session_id,
+        approval_id=payload.approval_id,
+        approved=payload.approved,
+        reason=payload.reason,
+        current_user=current_user,
     )
     return StreamingResponse(generator, media_type="text/event-stream")
 

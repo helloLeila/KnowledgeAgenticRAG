@@ -1,0 +1,17 @@
+[project]
+name = "knowledge-agentic-rag"
+version = "1.1.0"
+description = "企业智能办公助手（Agent Runtime + 权限感知 Agentic RAG）"
+readme = "README.md"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["backend/tests", "tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I"]
+ignore = ["E501"]

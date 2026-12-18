@@ -23,6 +23,15 @@ type StreamHandlers = {
   ) => void;
   onSources: (sources: SourceFile[]) => void;
   onArtifact?: (artifact: ChatArtifact) => void;
+  /** 当后端后置忠实度校验打回重写时触发，前端据此清空上一版未通过校验的草稿文本 */
+  onReset?: (reason: string) => void;
+  /** 当高危写操作（如商旅下单）触发 LangGraph interrupt 人工确认时回调 */
+  onApprovalRequired?: (payload: {
+    approval_id: string;
+    action_type: string;
+    summary: Record<string, unknown>;
+    message: string;
+  }) => void;
   onDone: () => void;
   onError: (message: string) => void;
 };
@@ -42,6 +51,10 @@ type StreamPayload = {
   label?: string;
   state?: "running" | "done";
   detail?: string;
+  reason?: string;
+  approval_id?: string;
+  action_type?: string;
+  summary?: Record<string, unknown>;
 };
 
 // 把一个已解析的事件分发给对应回调。返回 true 表示流应当结束（done/error）。
@@ -75,6 +88,19 @@ function dispatchEvent(payload: StreamPayload, handlers: StreamHandlers): boolea
     case "artifact":
       if (payload.artifact) {
         handlers.onArtifact?.(payload.artifact);
+      }
+      return false;
+    case "reset":
+      handlers.onReset?.(payload.reason ?? "");
+      return false;
+    case "approval_required":
+      if (payload.approval_id) {
+        handlers.onApprovalRequired?.({
+          approval_id: payload.approval_id,
+          action_type: payload.action_type ?? "approval",
+          summary: payload.summary ?? {},
+          message: payload.message ?? "",
+        });
       }
       return false;
     case "done":

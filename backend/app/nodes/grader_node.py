@@ -65,13 +65,12 @@ async def grader_node(state: dict) -> dict:
 
 
 def route_after_grade(state: dict) -> str:
-    """根据评估结果决定是否走外部补充。
+    """根据评估结果与任务类型决定下一节点。
 
-    参数：
-    - state: LangGraph 工作流状态字典，应包含 "relevant" 键。
-
-    返回值：
-    "generate_node" 表示检索结果足够，进入生成节点；
-    "web_search_node" 表示检索不足，进入联网搜索补充。
+    - 若为跨节点复合意图 `travel_with_policy`：无论检索到的差标详略，都携带已命中的制度片段接力进入
+      `travel_booking_node` 执行确定性差标硬校验与预订审批；
+    - 普通知识问答：`relevant=True` 进入 `generate_node`，否则进入 `web_search_node` 补充检索。
     """
+    if state.get("intent") == "travel_with_policy":
+        return "travel_booking_node"
     return "generate_node" if state.get("relevant") else "web_search_node"

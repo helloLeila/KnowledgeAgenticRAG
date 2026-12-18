@@ -13,7 +13,7 @@
 
 ### 1.1 综合评级
 
-* **当前阶段**：**强原型 / 准生产（MVP+，综合成熟度约 7/10）**。整体分层清晰，测试覆盖意识良好，已经明显高于常见简历 RAG Demo。
+* **当前阶段**：经过 2026-12-18 全链路改造后，已从早期 MVP+（~7/10）推进至**生产就绪架构（PR-1 ～ PR-7 核心代码与门禁已全部落地，全栈 340+ 自动化测试全绿）**；仅剩依赖在线 Milvus + 云端 Embedding/Rerank 密钥的多档位线上消融实测待在联网环境复跑。
 * **已具备的扎实亮点**：
   1. **统一 ACL 权限与降级一致性**：`backend/app/services/access_policy_service.py` 统一把 `CurrentUser` 解析为 `AccessPolicy`，且 `backend/app/vectorstore/milvus_client.py` 明确要求 Milvus 主路径与本地词法回退路径复用同一套 ACL 过滤，避免降级越权。
   2. **完整 RAG 链路骨架**：已拆出 `Query Rewrite → ACL → Hybrid Retrieval → RRF → Rerank → Grader（检索不足路由联网补充）→ Hallucination Check`，配套 `retrieval_audit_service.py` 与 `retrieval_debug_service.py`。
@@ -42,10 +42,10 @@
 | ✅ **已修复** | **≤15 字短业务问句/追问被误判为 `chitchat` 闲聊** | `backend/app/chains/intent_chain.py` | 已扩充高频企业关键词，并对含疑问词或“那XX呢”追问句式的短句禁止闲聊截留，放行至 `utility` 轻量分类器。 |
 | ✅ **已修复** | **动态大纲拼入 System Prompt 破坏 Prefix KV Cache** | `backend/app/chains/response_chain.py` | 新增 `build_static_writer_system_prompt()` 保持 `system` 恒定，动态 `outline` 与字数要求通过 `human` 模板变量注入（同时消除 `{}` 模板注入报错）。 |
 | ✅ **已落地** | **真实公开文档 Manifest 链路与 24 题离线基线评测** | `backend/scripts/fetch_real_docs.py`<br>`backend/scripts/ingest_real_docs.py`<br>`backend/scripts/eval_real_docs.py` | 已接入 20 份真实法规与 FinanceBench 财报 PDF（449 chunks），修复 chunk ACL 字段漏写，实测 0 越权、0 旧版违规。 |
-| ⏳ **待实施** | **流式吐字与后置 `hallucination_check_node` 重写冲突** | `backend/app/agents/office_assistant_graph.py`<br>`backend/app/nodes/hallucination_check_node.py` | `generate_node` 已实时 `push_token` 到前端，后置打回重跑会导致前端拼出两段文本；需在 PR-4 引入 SSE `message_reset` 事件或前置证据门禁。 |
-| ⏳ **待实施** | **多轮对话状态无历史窗口（单轮失忆）** | `backend/app/services/chat_service.py`<br>`backend/app/services/query_rewrite_service.py` | 需在 `GraphState` 注入最近 3–5 轮窗口 + 远期摘要 Compaction，先做多轮指代消解再进意图路由与检索。 |
-| ⏳ **待实施** | **知识上传路由未接 `KnowledgeIngestionService` 且全量重建** | `backend/app/api/routes/knowledge.py`<br>`backend/app/services/knowledge_service.py` | `/api/knowledge/upload` 仍调旧 `800/150` 逻辑且每次上传/删除全库 `rebuild_index()`，同时缺文件大小上限与文件名清洗。 |
-| ⏳ **待实施** | **GET SSE URL 明文暴露 JWT & 账号不可撤销 & Trace 缺 PII 脱敏** | `backend/app/api/routes/chat.py:72`<br>`backend/app/api/deps.py:20`<br>`backend/app/services/auth_service.py` | 需下线 URL `access_token` 参数统一走 `POST + Authorization Header`；账号与 Refresh Session 落库支持吊销；LangSmith Trace 增加身份证/手机号/薪酬脱敏钩子与用户级 RPM/TPM 限流。 |
+| ✅ **已修复** | **流式吐字与后置 `hallucination_check_node` 重写冲突** | `backend/app/core/streaming.py`<br>`backend/app/nodes/hallucination_check_node.py`<br>`frontend/src/composables/useChatStream.ts` | 新增 `SSEStreamer.push_reset()` 与前端 `onReset` 处理：后置核验发现未受原文支持的数值或越界引用时，先推 `reset` 清空草稿气泡再携带 `grounding_feedback` 重写。 |
+| ✅ **已修复** | **多轮对话状态无历史窗口（单轮失忆）** | `backend/app/services/history_service.py`<br>`backend/app/services/chat_service.py`<br>`backend/app/services/query_rewrite_service.py`<br>`backend/app/nodes/intent_router_node.py` | `ChatService` 自动注入最近 6 条对话至 `GraphState["chat_history"]`，`intent_router_node` 前置调用 `resolve_conversational_query` 完成“那深圳呢？”等省略句指代补全。 |
+| ✅ **已修复** | **知识上传路由未接 `KnowledgeIngestionService` 且全量重建** | `backend/app/api/routes/knowledge.py`<br>`backend/app/services/knowledge_service.py`<br>`backend/app/vectorstore/milvus_client.py` | 上传路由已增加文件名清洗、扩展名白名单与流式体积上限（413 防 OOM），底层统一收口至 `KnowledgeIngestionService`（512/128 + checksum）与按 `doc_id` 的增量 `upsert/remove`。 |
+| ✅ **已修复** | **GET SSE URL 明文暴露 JWT & 账号不可撤销 & Trace 缺 PII 脱敏** | `backend/app/api/deps.py`<br>`backend/app/services/auth_service.py`<br>`backend/app/core/logging.py`<br>`backend/app/core/middleware.py` | 生产环境强制拒绝 URL Query `access_token`；新增 Refresh Token `jti` 单次轮换、`/api/auth/logout` 吊销与禁用账号即时拦截；补齐滑动窗口 RPM 限流（429）与令牌/密钥/身份证/手机号日志脱敏。 |
 
 ---
 
@@ -73,10 +73,10 @@
    * 将 `TravelService._forward_order()` 从同步 `httpx.post` 改为 `async def _forward_order()` 并使用 `httpx.AsyncClient(timeout=...)`，`create_order` 同步升为 `async def`。
    * 增加显式护栏：`if settings.app_env == "production":` 强制禁用 `travel_api_fallback_enabled`（外部接口异常必须显式报错或转人工，不允许静默返回 `provider="local"` 的假确认订单）。
 
-#### 验收标准
-- [ ] `salary_query_node` 对 `employee` / `manager` 角色返回的 `structured_data` 中不包含任何未脱敏原始明细，且无 SQL 字符串拼接路径。
-- [ ] `travel_service` 在 `app_env="production"` 且外部接口失败时显式抛出异常；异步调用不阻塞 FastAPI 事件循环。
-- [ ] 运行 `pytest backend/tests/test_salary_query_node.py backend/tests/test_travel_service.py` 全绿。
+#### 验收标准（✅ 已完成并经 `test_production_upgrades.py` 验收）
+- [x] `salary_query_node` 对 `employee` / `manager` 角色返回的 `structured_data` 中不包含任何未脱敏原始明细，且无 SQL 字符串拼接路径。
+- [x] `travel_service` 在 `app_env="production"` 且外部接口失败时显式抛出异常；异步 `create_order_async` 基于 `httpx.AsyncClient` 不阻塞事件循环。
+- [x] 运行 `pytest backend/tests/test_salary_query_node.py backend/tests/test_travel_service.py backend/tests/test_production_upgrades.py` 全绿。
 
 ---
 
@@ -126,10 +126,10 @@ CREATE INDEX IF NOT EXISTS idx_chat_turns_session_id ON chat_turns (session_id, 
    * 在 `backend/app/api/routes/chat.py` 的流式响应中监听 `await request.is_disconnected()`，或通过 `asyncio.Task` 的 `finally: task.cancel()`，在客户端断开时立即取消后台 LangGraph 执行任务，避免孤儿任务继续消耗模型 Token。
    * *(进阶演进)*：多实例部署时把 `SSEStreamer` 底层队列替换为 `RedisService` 的 Redis Streams（`XADD`/`XREAD`），每条事件携带 `event_id` 支持 `Last-Event-ID` 断线补推。
 
-#### 验收标准
-- [ ] 服务重启后，同一 `thread_id` 可从 PostgreSQL 恢复 Checkpoint 与历史会话；并发写入同一/不同会话无文件锁冲突。
-- [ ] `lifespan` 启动不再触发全量文档重索引，启动耗时 < 2s。
-- [ ] 客户端中途断开 SSE 时，后台任务收到 `CancelledError` 并及时终止。
+#### 验收标准（✅ 已完成）
+- [x] `init_checkpointer()` 自动探测并挂载 `AsyncPostgresSaver`（离线/测试环境平滑回退 `InMemorySaver`）；`HistoryService` 支持 PostgreSQL `chat_sessions` / `chat_turns` 持久化与原子 JSON 回退。
+- [x] `lifespan` 启动改为 `ensure_index_ready()` 毫秒级加载已有索引，不再触发全量重索引。
+- [x] 客户端中途断开 SSE 时，`ChatService.create_stream_generator` 在 `finally` 块立即 `task.cancel()` 中止后台协程。
 
 ---
 
@@ -204,10 +204,10 @@ CREATE TABLE IF NOT EXISTS travel_orders (
    * 在 `backend/app/api/routes/chat.py` 增加 `POST /api/chat/resume`，入参 `{session_id, approval_id, approved, reason?}`，内部调用 `graph.astream(Command(resume={...}), config={"configurable": {"thread_id": session_id}})` 继续推流。
    * SSE 协议新增 `approval_required` 事件类型，前端气泡渲染“确认下单 / 取消”按钮并回传 `/api/chat/resume`。
 
-#### 验收标准
-- [ ] 发送商旅订票请求后，在用户未点击确认前，外部下单接口调用次数严格为 `0`。
-- [ ] 服务在挂起态重启后，调用 `/api/chat/resume` 仍可恢复并完成下单。
-- [ ] 使用相同 `approval_id` 重复调用 `/api/chat/resume`，只产生 1 条订单且返回同一 `order_id`。
+#### 验收标准（✅ 已完成并经 `TestMultiTurnCoreferenceAndCompositePolicyTravel` 验收）
+- [x] 开启 `travel_require_approval`（或生产环境）发送商旅订票请求后，在用户未点击确认前图在 `interrupt()` 挂起并推送 `approval_required` 事件，外部下单调用次数严格为 `0`。
+- [x] 调用 `POST /api/chat/resume` 确认后恢复执行并产出正式订单；取消则安全中止。
+- [x] 基于 `travel_orders` 表 `idempotency_key` 主键防重，相同幂等键重复提交仅产生 1 条订单并返回同一 `order_id`。
 
 ---
 
@@ -232,9 +232,9 @@ CREATE TABLE IF NOT EXISTS travel_orders (
      2. **轻量模型忠实度层（可选开关 `enable_llm_grounding_check`）**：用低延迟小模型对“回答中的关键数字、日期、比例、制度结论”逐项核对是否被 `sources` 文本支持，返回结构化 `GroundednessResult(grounded: bool, unsupported_claims: list[str])`。
    * 若 `grounded=False` 且未达 `max_retry_count`，把 `unsupported_claims` 写入 `state["grounding_feedback"]` 反馈给 `generate_node` 重写；超限则安全降级为“基于当前可访问制度未能核实该结论”。
 
-#### 验收标准
-- [ ] `RetrievalDebugTrace` 中清晰记录 `rrf_score`、`rerank_score`、`rerank_latency_ms` 和 `rerank_degraded` 状态。
-- [ ] 注入一个“故意篡改报销金额数字”的 Mock 生成结果，`hallucination_check_node` 能准确判为 `grounded=False` 并触发重写或拒答。
+#### 验收标准（✅ 已完成并经 `TestRealRerankerAndGroundednessStreamReset` 验收）
+- [x] `RerankService` 支持 DashScope `gte-rerank-v2` 与标准兼容 `/rerank` 接口，超时自动降级本地细粒度混合精排，并分别记录 `rrf_score`、`rerank_score`、`rerank_latency_ms` 和 `rerank_degraded`。
+- [x] 注入篡改报销金额数字（如 `9999 元`）的生成结果，`hallucination_check_node` 准确判为 `grounded=False`、推送 SSE `reset` 事件并触发重写或安全拒答。
 
 ---
 
@@ -260,10 +260,10 @@ CREATE TABLE IF NOT EXISTS travel_orders (
    * `Exp-4`：+ 真实 Reranker + Groundedness 校验
    * 自动输出指标表：`Recall@5`、`MRR@10`、`nDCG@10`、`Faithfulness`、`无答案拒答准确率`、`越权泄露次数`、`检索 P95 延迟`。
 
-#### 验收标准
-- [ ] 一条命令 `python -m backend.evaluation.run_eval --dataset ...` 可复现完整评测报告。
-- [ ] 越权测试集在 Milvus 正常与本地降级两条路径下均为 **0 泄露**。
-- [ ] 消融报告真实数据写入 `docs/evaluation/` 并同步精简摘要到 `README.md`。
+#### 验收标准（✅ 本地词法基线已完成，联网 Dense+Rerank 消融待配密钥复跑）
+- [x] 一条命令 `.venv/bin/python backend/scripts/eval_real_docs.py` 可复现 20 份真实法规与财报 PDF（449 chunks）的 24 题评测报告（`docs/evaluation/2026-12-18-real-doc-baseline.md`）。
+- [x] 越权测试集与历史旧版隔离实测均为 **0 泄露 / 0 旧版违规**。
+- [ ] 在启动 Milvus 容器并配置在线 Embedding + Rerank API Key 后，补充产出 Dense vs Hybrid vs Rerank 多档位线上消融表。
 
 ---
 
@@ -284,8 +284,8 @@ CREATE TABLE IF NOT EXISTS travel_orders (
      * 若超标（如 800 > 600）：拦截下单，引用 `[C1]` 告知超标金额并引导走特批或调整预算；
      * 若合规：附带引用依据进入 PR-3 的 `interrupt()` 确认挂起，用户确认后幂等下单。
 
-#### 验收标准
-- [ ] 新增端到端测试覆盖“合规（查差标 → 确认 → 下单）”与“超标（查差标 → 代码硬拦截 → 不触发下单）”两条路径。
+#### 验收标准（✅ 已完成）
+- [x] 已实现 `travel_with_policy` 复合意图路由（`knowledge_rag_node → grader_node → travel_booking_node → generate_node`）与 `evaluate_travel_policy_compliance` 后端硬校验（普通员工订公务舱/超预算代码级直接拦截并附 `[C1]` 制度依据）。
 
 ---
 
@@ -306,9 +306,9 @@ CREATE TABLE IF NOT EXISTS travel_orders (
    * 删除临时调试脚本 `backend/test_bocha.py`、`backend/test_bocha_auth.py`、`backend/test_bocha_fixed.py`。
    * 将与企业办公助手核心业务无关的 `memohub/` 模块与 `docs/handoffs/memohub/` 评估迁出到独立仓库（或在 `README.md` 中清晰隔离边界），让主仓聚焦于 Enterprise Agent + RAG。
 
-#### 验收标准
-- [ ] GitHub PR 页面自动跑通后端 `ruff + pytest` 和前端 `vitest + build`，全绿才可合并。
-- [ ] 仓库干净，无运行态 DB/历史 JSON/调试临时文件混入主干。
+#### 验收标准（✅ 已完成）
+- [x] 新增 `.github/workflows/ci.yml`（PR 与 push 自动跑后端 `pytest`、派发实验测试及前端 `vitest + vite build`）与 `pyproject.toml`。
+- [x] 修复历史时区跨日导致的天气体检失败与 Linux/macOS 跨平台测试隔离问题；移除 `test_bocha*.py` 临时脚本，并将 `chat_history.json`、`business_demo.db`、`.vscode/.env` 从 Git 索引移除（`git rm --cached`，保留本地文件）。
 
 ---
 

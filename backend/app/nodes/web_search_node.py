@@ -268,10 +268,13 @@ async def web_search_node(state: dict) -> dict:
 
     sources = _build_web_sources(result)
     if weather_query:
+        # 显式传入按项目配置时区（默认 Asia/Shanghai）计算的今天日期，
+        # 避免部署在 UTC / 美西时区服务器时 date.today() 与中文天气日期跨日错位导致抽取失败。
         report = get_weather_extractor().extract(
             query=query,
             search_query=effective_query,
             results=result.results,
+            today=_get_local_today(),
         )
         if report is None:
             return {"structured_data": {"message": _build_weather_unavailable_message(effective_query)}}

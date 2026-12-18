@@ -96,8 +96,50 @@ class KnowledgeVectorStore:
         通过 self._records 内存数据间接使用（index_documents 时同时写入内存与文件）。
         """
         payload = [{"page_content": document.page_content, "metadata": document.metadata} for document in documents]
-        index_path = Path(self._settings.knowledge_index_dir) / "local_index.json"
+        index_dir = Path(self._settings.knowledge_index_dir)
+        index_dir.mkdir(parents=True, exist_ok=True)
+        index_path = index_dir / "local_index.json"
         index_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def load_local_index_if_present(self) -> bool:
+        """从本地持久化 local_index.json 快速恢复内存索引，避免每次服务启动时重新解析和切分全量文档。"""
+        index_path = Path(self._settings.knowledge_index_dir) / "local_index.json"
+        if not index_path.exists():
+            return False
+        try:
+            raw = json.loads(index_path.read_text(encoding="utf-8"))
+            self._records = [
+                Document(page_content=str(item.get("page_content", "")), metadata=dict(item.get("metadata") or {}))
+                for item in raw
+                if isinstance(item, dict)
+            ]
+            return bool(self._records)
+        except Exception as exc:
+            logger.warning("加载本地持久化索引失败，将按需重建：%s", exc)
+            return False
+
+    def upsert_document_chunks(self, doc_id: str, new_chunks: list[Document]) -> None:
+        """按 doc_id 增量新增/替换单个文档的 chunk，避免单文件上传触发 O(N) 全库重建。"""
+        remaining = [doc for doc in self._records if str(doc.metadata.get("doc_id", "")) != doc_id]
+        self._records = remaining + list(new_chunks)
+        self._persist_local_index(self._records)
+        # 若 Milvus 已启用，仅增量追加该文档的 chunk（删除旧同 doc_id 向量后再写入）
+        if self._milvus is not None:
+            try:
+                self._milvus.delete(expr=f'doc_id == "{doc_id}"')
+            except Exception:
+                pass
+        self._try_build_milvus_index(new_chunks)
+
+    def remove_document_chunks(self, doc_id: str) -> None:
+        """按 doc_id 增量移除单个文档的 chunk，避免删除单个文档触发全库重建。"""
+        self._records = [doc for doc in self._records if str(doc.metadata.get("doc_id", "")) != doc_id]
+        self._persist_local_index(self._records)
+        if self._milvus is not None:
+            try:
+                self._milvus.delete(expr=f'doc_id == "{doc_id}"')
+            except Exception as exc:
+                logger.warning("Milvus 按 doc_id 删除向量失败（doc_id=%s）：%s", doc_id, exc)
 
     # 1.3 尝试把 documents 写入 Milvus；失败时吞掉异常并把 self._milvus 置空，不中断主流程。
     def _try_build_milvus_index(self, documents: list[Document]) -> None:

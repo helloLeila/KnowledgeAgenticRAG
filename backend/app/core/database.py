@@ -53,6 +53,45 @@ def ensure_business_database() -> None:
             )
             """
         )
+        # 商旅写操作幂等记录表：防止网络抖动重试或用户重复点击确认导致重复下单
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS travel_orders (
+                idempotency_key TEXT PRIMARY KEY,
+                order_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                provider TEXT NOT NULL,
+                payload_json TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        # 会话与对话轮次持久化表
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_sessions (
+                session_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                title TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_turns (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                sources_json TEXT NOT NULL DEFAULT '[]',
+                artifacts_json TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
         connection.commit()
     finally:
         connection.close()
@@ -163,6 +202,49 @@ def ensure_postgres_business_database() -> None:
                         tax DOUBLE PRECISION NOT NULL,
                         social_security DOUBLE PRECISION NOT NULL,
                         total_package DOUBLE PRECISION NOT NULL
+                    )
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS travel_orders (
+                        idempotency_key TEXT PRIMARY KEY,
+                        order_id TEXT NOT NULL,
+                        user_id TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        provider TEXT NOT NULL,
+                        payload_json TEXT NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                    )
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS chat_sessions (
+                        session_id TEXT PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        updated_at TEXT NOT NULL
+                    )
+                    """
+                )
+            )
+            connection.execute(
+                text(
+                    """
+                    CREATE TABLE IF NOT EXISTS chat_turns (
+                        id BIGSERIAL PRIMARY KEY,
+                        session_id TEXT NOT NULL,
+                        user_id TEXT NOT NULL,
+                        role TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        sources_json TEXT NOT NULL DEFAULT '[]',
+                        artifacts_json TEXT NOT NULL DEFAULT '[]',
+                        created_at TEXT NOT NULL
                     )
                     """
                 )

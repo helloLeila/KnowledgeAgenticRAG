@@ -150,6 +150,58 @@ def _light_rewrite(query: str) -> str:
     return rewritten
 
 
+_FOLLOWUP_PREFIX_RE = re.compile(r"^(?:那|那么|如果是|换成|改成)\s*(.+?)\s*(?:的)?(?:呢|怎么算|是多少|可以吗|行吗)[？?。!！]*$")
+_CITY_NAMES = ("北京", "上海", "深圳", "广州", "杭州", "成都", "武汉", "南京", "西安", "重庆", "苏州", "天津", "大理", "香港", "新加坡")
+
+
+def resolve_conversational_query(query: str, chat_history: list[dict[str, str]] | None = None) -> str:
+    """结合最近多轮对话历史做轻量指代消解，把省略句补全为独立完整查询。
+
+    典型场景：
+    - 第 1 轮用户问：“上海差旅住宿标准是多少？”
+    - 第 2 轮用户追问：“那深圳呢？” -> 消解为：“深圳差旅住宿标准是多少？”
+    - 第 1 轮用户问：“累计工作满10年年休假几天？”
+    - 第 2 轮用户追问：“那满20年呢？” -> 消解为：“满20年 累计工作满10年年休假几天？”
+    """
+    stripped = query.strip()
+    if not stripped or not chat_history:
+        return stripped
+
+    # 找到上一条历史用户提问（排除与当前句完全相同的刚入库记录）
+    prev_user_query = ""
+    skipped_self = False
+    for turn in reversed(chat_history):
+        if turn.get("role") != "user":
+            continue
+        content = str(turn.get("content", "")).strip()
+        if not content:
+            continue
+        if not skipped_self and content == stripped:
+            skipped_self = True
+            continue
+        prev_user_query = content
+        break
+
+    if not prev_user_query:
+        return stripped
+
+    m = _FOLLOWUP_PREFIX_RE.match(stripped)
+    if not m:
+        return stripped
+
+    new_subject = m.group(1).strip()
+    if not new_subject:
+        return stripped
+
+    # 若新旧主语均为城市名，直接替换上一轮中的旧城市名，语义最干净
+    if new_subject in _CITY_NAMES:
+        for old_city in _CITY_NAMES:
+            if old_city in prev_user_query and old_city != new_subject:
+                return prev_user_query.replace(old_city, new_subject)
+
+    return f"{new_subject} {prev_user_query}"
+
+
 class QueryRewriteService:
     """查询改写服务。
 

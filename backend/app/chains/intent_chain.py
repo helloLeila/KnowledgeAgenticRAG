@@ -106,8 +106,33 @@ def _classify_local_datetime_query(query: str) -> IntentClassification | None:
     )
 
 
+# 复合意图检测：当用户同时要求「对照差标/制度规则」与「执行机票/酒店预订」时，
+# 识别为 travel_with_policy，驱动图先走知识库检索差标约束，再进入商旅节点做硬校验与下单。
+_POLICY_CONSTRAINT_WORDS = ("差标", "差旅标准", "差旅制度", "差旅规定", "报销标准", "公司标准", "符合标准", "按标准", "按规定")
+_BOOKING_ACTION_WORDS = ("订", "预订", "买票", "下单", "帮我安排", "定一张", "订一张")
+_TRAVEL_ENTITY_WORDS = ("机票", "酒店", "航班", "经济舱", "公务舱", "头等舱", "住宿", "出差")
+
+
+def _detect_composite_policy_travel(query: str) -> IntentClassification | None:
+    has_policy = any(w in query for w in _POLICY_CONSTRAINT_WORDS)
+    has_action = any(w in query for w in _BOOKING_ACTION_WORDS)
+    has_entity = any(w in query for w in _TRAVEL_ENTITY_WORDS)
+    if has_policy and has_action and has_entity:
+        return IntentClassification(
+            intent="travel_with_policy",
+            confidence=0.95,
+            candidate_intents=["travel_with_policy", "travel", "knowledge"],
+            reason="本地快速路径识别跨节点复合任务：先检索差旅标准再校验并办理预订",
+        )
+    return None
+
+
 def _classify_by_local_keywords(query: str) -> IntentClassification | None:
     """用本地关键词处理明显意图，避免每轮都先等远端 LLM。"""
+    composite = _detect_composite_policy_travel(query)
+    if composite is not None:
+        return composite
+
     date_result = _classify_local_datetime_query(query)
     if date_result is not None:
         return date_result

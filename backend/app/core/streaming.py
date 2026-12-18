@@ -76,6 +76,36 @@ class SSEStreamer:
     async def push_sources(self, files: list[dict[str, Any]]) -> None:
         await self._queue.put(StreamEvent(type="source", payload={"files": files}))
 
+    async def push_reset(self, *, reason: str = "") -> None:
+        """推送草稿重置事件。
+
+        用于解决「边流式吐字」与「后置幻觉校验（hallucination_check_node）打回重写」的协议冲突：
+        当后置校验判定刚才流式输出的草稿未通过依据核验、需要重新生成时，先向前端发送 reset 事件
+        清空上一版未通过校验的气泡内容，再流式推送新版答案，避免前端拼出两段重叠文本。
+        """
+        await self._queue.put(StreamEvent(type="reset", payload={"reason": reason}))
+
+    async def push_approval(
+        self,
+        *,
+        approval_id: str,
+        action_type: str,
+        summary: dict[str, Any],
+        message: str,
+    ) -> None:
+        """推送高危写操作人工确认（HITL Interrupt）事件，通知前端展示确认卡片。"""
+        await self._queue.put(
+            StreamEvent(
+                type="approval_required",
+                payload={
+                    "approval_id": approval_id,
+                    "action_type": action_type,
+                    "summary": summary,
+                    "message": message,
+                },
+            )
+        )
+
     async def push_artifact(self, artifact: dict[str, Any]) -> None:
         """推送结构化 artifact，供前端渲染天气/日期卡片。"""
         await self._queue.put(StreamEvent(type="artifact", payload={"artifact": artifact}))

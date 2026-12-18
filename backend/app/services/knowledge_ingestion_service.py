@@ -587,14 +587,22 @@ class KnowledgeIngestionService:
         )
 
     def _index_documents(self, documents: list[Any]) -> None:
-        """将 chunk 列表写入向量索引。
+        """将单个文档的 chunk 列表增量写入向量索引（按 doc_id upsert，不覆盖已有其他文档索引）。
 
         系统论说明：
-        - 作为接入流程最后一步，失败时应触发 index_failed 回滚；
-        - 底层调用 Milvus 客户端，具体索引策略由向量层决定。
+        - 作为接入流程最后一步，失败时触发 index_failed 回滚；
+        - 若全部 chunk 归属同一 doc_id，走增量 upsert_document_chunks（O(1) 单文档复杂度）；
+        - 若包含多份文档（如 ingest_from_manifest 全量刷新），走 index_documents 批量构建。
         """
         from app.vectorstore.milvus_client import get_knowledge_vectorstore
-        get_knowledge_vectorstore().index_documents(documents)
+
+        vs = get_knowledge_vectorstore()
+        doc_ids = {str(getattr(doc, "metadata", {}).get("doc_id", "")) for doc in documents if hasattr(doc, "metadata")}
+        doc_ids.discard("")
+        if len(doc_ids) == 1:
+            vs.upsert_document_chunks(next(iter(doc_ids)), documents)
+        else:
+            vs.index_documents(documents)
 
     def _load_metadata_list(self) -> list[dict[str, Any]]:
         """读取当前 metadata 列表。"""

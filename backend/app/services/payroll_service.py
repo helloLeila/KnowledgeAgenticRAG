@@ -48,11 +48,12 @@ class PayrollService:
         return mask_salary(raw, role=current_user.role)
 
     def get_sql_for_user(self, target_user_id: str) -> str:
-        """生成查询最近一期薪酬记录的 SQL。"""
+        """返回参数化查询模板（仅用于审计/调试展示，禁止将 target_user_id 直接字符串拼接进可执行 SQL）。"""
+        _ = target_user_id
         return (
             "SELECT user_id, payroll_month, base_salary, bonus, allowance, tax, social_security, total_package "
             "FROM payroll_records "
-            f"WHERE user_id = '{target_user_id}' "
+            "WHERE user_id = :user_id "
             "ORDER BY payroll_month DESC LIMIT 1"
         )
 
