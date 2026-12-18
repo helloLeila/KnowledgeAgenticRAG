@@ -55,6 +55,7 @@ backend/.idea/
 # - uploads/ 是终端用户上传的文档，不属于代码资产
 # - *.db / *.json 是运行时生成的数据和会话历史，每次运行都会变化
 backend/data/knowledge_index/
+backend/data/real_docs_index/
 backend/data/uploads/
 backend/data/*.db
 backend/data/*.json

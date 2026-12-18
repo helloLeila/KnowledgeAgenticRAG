@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -85,12 +87,158 @@ class ChunkingStrategyResolver:
             return ChunkingStrategy(chunk_size=1024, chunk_overlap=256)
         return ChunkingStrategy(chunk_size=DEFAULT_CHUNK_SIZE, chunk_overlap=DEFAULT_CHUNK_OVERLAP)
 
-# 文档解析 
-# 核心依赖：
-# LangChain 的 UnstructuredFileLoader（多格式文档加载器）、
-# RecursiveCharacterTextSplitter（递归字符文本切分器）
+_MD_HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+_CN_CHAPTER_RE = re.compile(r"^(第[一二三四五六七八九十百零\d]+[编章部分节]\s*.*)$")
+
+
+def _parse_markdown_or_text(file_path: Path) -> tuple[list[Any], list[str | None]]:
+    """按 Markdown 标题层级与中文章节边界切分文本段落，保留真实 section_path。"""
+    from langchain_core.documents import Document
+
+    text = file_path.read_text(encoding="utf-8")
+    if not text.strip():
+        return [], []
+
+    heading_stack: list[tuple[int, str]] = []
+    sections: list[tuple[str | None, list[str]]] = []
+    current_path: str | None = None
+    buffer: list[str] = []
+
+    def flush() -> None:
+        nonlocal buffer
+        body = "\n".join(buffer).strip()
+        if body:
+            sections.append((current_path, [body]))
+        buffer = []
+
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        md_match = _MD_HEADING_RE.match(stripped)
+        if md_match:
+            flush()
+            level = len(md_match.group(1))
+            title = md_match.group(2).strip()
+            while heading_stack and heading_stack[-1][0] >= level:
+                heading_stack.pop()
+            heading_stack.append((level, title))
+            current_path = " > ".join(item[1] for item in heading_stack)
+            buffer.append(stripped)
+            continue
+
+        cn_match = _CN_CHAPTER_RE.match(stripped)
+        if cn_match and len(stripped) < 60:
+            flush()
+            level = 2 if ("章" in stripped or "编" in stripped) else 3
+            while heading_stack and heading_stack[-1][0] >= level:
+                heading_stack.pop()
+            heading_stack.append((level, stripped))
+            current_path = " > ".join(item[1] for item in heading_stack)
+            buffer.append(stripped)
+            continue
+
+        buffer.append(raw_line)
+
+    flush()
+
+    if not sections:
+        first_line = text.strip().splitlines()[0].strip()
+        path_hint = first_line if first_line and len(first_line) < 80 else None
+        return [Document(page_content=text.strip(), metadata={"page_num": 1, "section_path": path_hint or ""})], [path_hint]
+
+    raw_documents: list[Any] = []
+    section_paths: list[str | None] = []
+    for path_hint, parts in sections:
+        content = "\n".join(parts).strip()
+        if not content:
+            continue
+        raw_documents.append(
+            Document(
+                page_content=content,
+                metadata={"page_num": 1, "section_path": path_hint or ""},
+            )
+        )
+        section_paths.append(path_hint)
+    return raw_documents, section_paths
+
+
+def _parse_pdf_file(file_path: Path) -> tuple[list[Any], list[str | None]]:
+    """解析真实 PDF 文档：优先可选 Docling，其次 pypdf 保留真实页码，最后回退 Unstructured。"""
+    from langchain_core.documents import Document
+
+    if os.environ.get("REAL_DOC_USE_DOCLING", "").lower() in {"1", "true", "yes"}:
+        try:
+            from docling.document_converter import DocumentConverter  # type: ignore
+
+            result = DocumentConverter().convert(str(file_path))
+            markdown = result.document.export_to_markdown()
+            if markdown and markdown.strip():
+                tmp_docs: list[Any] = []
+                tmp_paths: list[str | None] = []
+                heading_stack: list[tuple[int, str]] = []
+                current_path: str | None = None
+                buf: list[str] = []
+                for line in markdown.splitlines():
+                    m = _MD_HEADING_RE.match(line.strip())
+                    if m:
+                        if buf:
+                            tmp_docs.append(Document(page_content="\n".join(buf).strip(), metadata={"page_num": 1, "section_path": current_path or ""}))
+                            tmp_paths.append(current_path)
+                            buf = []
+                        lvl = len(m.group(1))
+                        while heading_stack and heading_stack[-1][0] >= lvl:
+                            heading_stack.pop()
+                        heading_stack.append((lvl, m.group(2).strip()))
+                        current_path = " > ".join(h[1] for h in heading_stack)
+                    buf.append(line)
+                if buf:
+                    tmp_docs.append(Document(page_content="\n".join(buf).strip(), metadata={"page_num": 1, "section_path": current_path or ""}))
+                    tmp_paths.append(current_path)
+                if tmp_docs:
+                    return tmp_docs, tmp_paths
+        except Exception:
+            pass
+
+    try:
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(file_path))
+        raw_documents: list[Any] = []
+        section_paths: list[str | None] = []
+        for page_idx, page in enumerate(reader.pages, start=1):
+            page_text = (page.extract_text() or "").strip()
+            if not page_text:
+                continue
+            first_line = next((ln.strip() for ln in page_text.splitlines() if ln.strip()), "")
+            path_hint = first_line[:80] if first_line else f"Page {page_idx}"
+            raw_documents.append(
+                Document(
+                    page_content=page_text,
+                    metadata={"page_num": page_idx, "section_path": path_hint},
+                )
+            )
+            section_paths.append(path_hint)
+        if raw_documents:
+            return raw_documents, section_paths
+    except Exception:
+        pass
+
+    from langchain_community.document_loaders import UnstructuredFileLoader
+
+    loader = UnstructuredFileLoader(str(file_path))
+    raw_documents = loader.load()
+    section_paths = []
+    for idx, doc in enumerate(raw_documents, start=1):
+        first_line = doc.page_content.strip().split("\n")[0].strip() if doc.page_content else ""
+        path_hint = first_line if first_line and len(first_line) < 80 else None
+        doc.metadata.setdefault("page_num", idx)
+        doc.metadata.setdefault("section_path", path_hint or "")
+        section_paths.append(path_hint)
+    return raw_documents, section_paths
+
+
+# 文档解析
 class DocumentParser:
-    """2. 文档解析器，提取文本与标题层级。"""
+    """2. 文档解析器，提取文本、真实页码与标题层级。"""
 
     def __init__(self) -> None:
         self._resolver = ChunkingStrategyResolver()
@@ -98,22 +246,27 @@ class DocumentParser:
     def parse(self, file_path: Path, doc_type: str = "") -> tuple[list[Any], list[str | None]]:
         """解析文档，返回 (documents, section_paths)。
 
-        section_paths 与 documents 一一对应，表示每页/每段的标题路径。
-        如果提取不到标题，对应位置为 None。
+        - .md / .txt：原生按 Markdown 标题层级与中文章节提取，保留真实 section_path；
+        - .pdf：优先可选 Docling，其次 pypdf 按真实页码逐页提取，最后回退 Unstructured；
+        - 其他格式：走 UnstructuredFileLoader。
         """
+        ext = (doc_type or file_path.suffix.lstrip(".")).lower()
+        if ext in {"md", "markdown", "txt"}:
+            return _parse_markdown_or_text(file_path)
+        if ext == "pdf":
+            return _parse_pdf_file(file_path)
+
         from langchain_community.document_loaders import UnstructuredFileLoader
-        from langchain_core.documents import Document
 
         loader = UnstructuredFileLoader(str(file_path))
         raw_documents = loader.load()
         section_paths: list[str | None] = []
-        for doc in raw_documents:
-            # 简化处理：直接取 page_content 的第一行非空文本作为潜在标题
+        for idx, doc in enumerate(raw_documents, start=1):
             first_line = doc.page_content.strip().split("\n")[0].strip() if doc.page_content else ""
-            if first_line and len(first_line) < 80:
-                section_paths.append(first_line)
-            else:
-                section_paths.append(None)
+            path_hint = first_line if first_line and len(first_line) < 80 else None
+            doc.metadata.setdefault("page_num", idx)
+            doc.metadata.setdefault("section_path", path_hint or "")
+            section_paths.append(path_hint)
         return raw_documents, section_paths
 
     def split(
@@ -127,15 +280,14 @@ class DocumentParser:
         doc_type: str,
         upload_time: str,
         chunking_strategy: ChunkingStrategy | None = None,
+        visibility_scope: str = VisibilityScope.DEPARTMENT.value,
+        owner_user_id: str = "",
+        project_ids: list[str] | None = None,
+        status: str = DocumentStatus.ACTIVE.value,
+        version: str = "v1.0",
+        is_latest: bool = True,
     ) -> list[Any]:
-        """按策略切分文档并写入 chunk 级 metadata。
-
-        系统论说明：
-        - 输入是 parse 产出的原始文档与标题路径；
-        - 输出是带完整 metadata 的 chunk 列表，可直接送入向量索引；
-        - section_path 采用"最近匹配"策略：遍历原始标题，取第一个出现在 chunk 中的标题；
-        - 如果没有任何标题命中，section_path 为空字符串，由引用层回退到 source_file + chunk_index。
-        """
+        """按策略切分文档并写入完整 chunk 级 metadata（含真实页码、章节路径与 ACL/版本字段）。"""
         from langchain_core.documents import Document
         from langchain_text_splitters import RecursiveCharacterTextSplitter
 
@@ -145,35 +297,57 @@ class DocumentParser:
             chunk_overlap=strategy.chunk_overlap,
             length_function=count_tokens,
         )
-        all_text = "\n\n".join(doc.page_content for doc in raw_documents)
-        split_texts = splitter.split_text(all_text)
 
         documents: list[Any] = []
-        for index, chunk_text in enumerate(split_texts, start=1):
-            # 尽量回退 section_path：取原始文档中最近的标题
-            section_path = ""
-            for sp in section_paths:
-                if sp and sp in chunk_text:
-                    section_path = sp
-                    break
-            token_count = count_tokens(chunk_text)
-            documents.append(
-                Document(
-                    page_content=chunk_text,
-                    metadata={
-                        "doc_id": doc_id,
-                        "chunk_id": f"{doc_id}-chunk-{index}",
-                        "chunk_index": index,
-                        "source_file": file_path.name,
-                        "section_path": section_path,
-                        "page_num": index,
-                        "department": department,
-                        "upload_time": upload_time,
-                        "doc_type": doc_type,
-                        "token_count": token_count,
-                    },
+        chunk_index = 0
+        for doc_idx, raw_doc in enumerate(raw_documents):
+            text = (raw_doc.page_content or "").strip()
+            if not text:
+                continue
+            source_page = int(raw_doc.metadata.get("page_num", doc_idx + 1)) if hasattr(raw_doc, "metadata") else doc_idx + 1
+            fallback_section = section_paths[doc_idx] if doc_idx < len(section_paths) else None
+            source_section = (
+                str(raw_doc.metadata.get("section_path", "")).strip()
+                if hasattr(raw_doc, "metadata")
+                else ""
+            ) or (fallback_section or "")
+
+            split_texts = splitter.split_text(text)
+            for chunk_text in split_texts:
+                chunk_text = chunk_text.strip()
+                if not chunk_text:
+                    continue
+                chunk_index += 1
+                section_path = source_section
+                if not section_path:
+                    for sp in section_paths:
+                        if sp and sp in chunk_text:
+                            section_path = sp
+                            break
+                token_count = count_tokens(chunk_text)
+                documents.append(
+                    Document(
+                        page_content=chunk_text,
+                        metadata={
+                            "doc_id": doc_id,
+                            "chunk_id": f"{doc_id}-chunk-{chunk_index}",
+                            "chunk_index": chunk_index,
+                            "source_file": file_path.name,
+                            "section_path": section_path,
+                            "page_num": source_page,
+                            "department": department,
+                            "upload_time": upload_time,
+                            "doc_type": doc_type,
+                            "token_count": token_count,
+                            "visibility_scope": visibility_scope,
+                            "owner_user_id": owner_user_id,
+                            "project_ids": list(project_ids or []),
+                            "status": status,
+                            "version": version,
+                            "is_latest": is_latest,
+                        },
+                    )
                 )
-            )
         return documents
 
 # 接入结果数据类，包含 doc_id、状态、chunk_count 和可选 metadata字段
@@ -256,6 +430,11 @@ class KnowledgeIngestionService:
                 doc_type=extension,
                 upload_time=upload_time,
                 chunking_strategy=chunking_strategy,
+                visibility_scope=visibility_scope.value,
+                owner_user_id=owner_user_id,
+                status=DocumentStatus.ACTIVE.value,
+                version="v1.0",
+                is_latest=True,
             )
         except Exception:
             self._save_metadata(
@@ -384,6 +563,12 @@ class KnowledgeIngestionService:
                 doc_type=doc_type,
                 upload_time=upload_time,
                 chunking_strategy=chunking_strategy,
+                visibility_scope=visibility_scope.value,
+                owner_user_id=owner_user_id,
+                project_ids=list(raw.get("project_ids") or []),
+                status=DocumentStatus.ACTIVE.value,
+                version=str(raw.get("version", "v1.0")),
+                is_latest=bool(raw.get("is_latest", True)),
             )
         except Exception:
             return IngestionResult(doc_id=doc_id, status=DocumentStatus.PARSE_FAILED.value)
@@ -460,6 +645,152 @@ class KnowledgeIngestionService:
             json.dumps(metadata_list, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
+    def ingest_from_manifest(
+        self,
+        manifest_path: Path,
+        *,
+        persist_index: bool = True,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """按 manifest.json 幂等批量接入真实文档，并统一构建带 ACL/版本元数据的检索索引。
+
+        特点：
+        - 按稳定 doc_id + checksum 去重，重复执行不产生重复文档；
+        - 保留每份文档真实的 visibility_scope、department、owner_user_id、status、version、is_latest；
+        - 真实统计入库 chunk 数、P50/P95 chunks/doc、ACL 分布与失败明细，绝不以估算替代实测。
+        """
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        entries = manifest.get("documents", [])
+        base_dir = manifest_path.parent
+
+        existing_list = self._load_metadata_list()
+        existing_by_id: dict[str, dict[str, Any]] = {
+            str(item.get("doc_id")): item for item in existing_list if item.get("doc_id")
+        }
+
+        all_chunks: list[Any] = []
+        chunk_counts: list[int] = []
+        by_scope: dict[str, int] = {}
+        by_status: dict[str, int] = {}
+        failed_docs: list[dict[str, str]] = []
+        ingested = 0
+        skipped_unchanged = 0
+        upload_time = datetime.now(timezone.utc).isoformat()
+
+        for entry in entries:
+            doc_id = str(entry["doc_id"])
+            title = str(entry.get("title", ""))
+            file_path = base_dir / str(entry["relative_path"])
+            department = str(entry.get("department", ""))
+            doc_type = str(entry.get("doc_type") or file_path.suffix.lstrip(".") or "txt").lower()
+            visibility_scope = VisibilityScope(str(entry.get("visibility_scope", VisibilityScope.DEPARTMENT.value)))
+            owner_user_id = str(entry.get("owner_user_id", ""))
+            project_ids = list(entry.get("project_ids") or [])
+            status = DocumentStatus(str(entry.get("status", DocumentStatus.ACTIVE.value)))
+            version = str(entry.get("version", "v1.0"))
+            is_latest = bool(entry.get("is_latest", True))
+            effective_at = str(entry.get("effective_at", upload_time))
+
+            if not file_path.exists():
+                failed_docs.append({"doc_id": doc_id, "error": f"file not found: {file_path}"})
+                continue
+
+            content = file_path.read_bytes()
+            checksum = compute_checksum(content)
+            prev = existing_by_id.get(doc_id)
+            unchanged = (
+                not force
+                and prev is not None
+                and prev.get("checksum") == checksum
+                and prev.get("status") == status.value
+                and prev.get("is_latest") == is_latest
+                and prev.get("visibility_scope") == visibility_scope.value
+            )
+
+            try:
+                raw_documents, section_paths = self._parser.parse(file_path, doc_type)
+                strategy = self._parser._resolver.resolve(doc_type, title)
+                chunks = self._parser.split(
+                    raw_documents,
+                    section_paths,
+                    doc_id=doc_id,
+                    file_path=file_path,
+                    department=department,
+                    doc_type=doc_type,
+                    upload_time=effective_at or upload_time,
+                    chunking_strategy=strategy,
+                    visibility_scope=visibility_scope.value,
+                    owner_user_id=owner_user_id,
+                    project_ids=project_ids,
+                    status=status.value,
+                    version=version,
+                    is_latest=is_latest,
+                )
+            except Exception as exc:
+                failed_docs.append({"doc_id": doc_id, "error": str(exc)})
+                continue
+
+            if not chunks:
+                failed_docs.append({"doc_id": doc_id, "error": "parsed 0 chunks"})
+                continue
+
+            all_chunks.extend(chunks)
+            chunk_counts.append(len(chunks))
+            by_scope[visibility_scope.value] = by_scope.get(visibility_scope.value, 0) + 1
+            by_status[status.value] = by_status.get(status.value, 0) + 1
+
+            doc_meta = DocumentMetadata(
+                doc_id=doc_id,
+                title=title,
+                source_file=file_path.name,
+                department=department,
+                visibility_scope=visibility_scope,
+                owner_user_id=owner_user_id,
+                project_ids=project_ids,
+                status=status,
+                version=version,
+                is_latest=is_latest,
+                effective_at=effective_at,
+                upload_time=prev.get("upload_time", upload_time) if prev else upload_time,
+                checksum=checksum,
+                doc_type=doc_type,
+                chunk_count=len(chunks),
+                storage_path=str(file_path),
+            )
+            existing_by_id[doc_id] = doc_meta.model_dump(mode="json")
+            if unchanged:
+                skipped_unchanged += 1
+            else:
+                ingested += 1
+
+        self._metadata_path.write_text(
+            json.dumps(list(existing_by_id.values()), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        if persist_index:
+            self._index_documents(all_chunks)
+
+        sorted_counts = sorted(chunk_counts)
+        p50 = sorted_counts[len(sorted_counts) // 2] if sorted_counts else 0
+        p95_idx = min(len(sorted_counts) - 1, int(len(sorted_counts) * 0.95)) if sorted_counts else 0
+        p95 = sorted_counts[p95_idx] if sorted_counts else 0
+
+        return {
+            "manifest": str(manifest_path),
+            "planned_docs": len(entries),
+            "ingested_docs": ingested,
+            "skipped_unchanged_docs": skipped_unchanged,
+            "failed_docs": failed_docs,
+            "indexed_docs": len(chunk_counts),
+            "total_chunks": len(all_chunks),
+            "avg_chunks_per_doc": round(len(all_chunks) / len(chunk_counts), 2) if chunk_counts else 0.0,
+            "p50_chunks_per_doc": p50,
+            "p95_chunks_per_doc": p95,
+            "by_scope": by_scope,
+            "by_status": by_status,
+        }
+
     def _update_metadata_status(self, doc_id: str, status: DocumentStatus, chunk_count: int | None = None) -> None:
         """更新文档状态。
 
@@ -477,3 +808,149 @@ class KnowledgeIngestionService:
         self._metadata_path.write_text(
             json.dumps(metadata_list, ensure_ascii=False, indent=2), encoding="utf-8"
         )
+
+    def ingest_from_manifest(
+        self,
+        manifest_path: Path,
+        *,
+        persist_index: bool = True,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """按 manifest.json 幂等批量接入真实文档，并统一构建带 ACL/版本元数据的检索索引。
+
+        特点：
+        - 按稳定 doc_id + checksum 去重，重复执行不产生重复文档；
+        - 保留每份文档真实的 visibility_scope、department、owner_user_id、status、version、is_latest；
+        - 真实统计入库 chunk 数、P50/P95 chunks/doc、ACL 分布与失败明细，绝不以估算替代实测。
+        """
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        entries = manifest.get("documents", [])
+        base_dir = manifest_path.parent
+
+        existing_list = self._load_metadata_list()
+        existing_by_id: dict[str, dict[str, Any]] = {
+            str(item.get("doc_id")): item for item in existing_list if item.get("doc_id")
+        }
+
+        all_chunks: list[Any] = []
+        chunk_counts: list[int] = []
+        by_scope: dict[str, int] = {}
+        by_status: dict[str, int] = {}
+        failed_docs: list[dict[str, str]] = []
+        ingested = 0
+        skipped_unchanged = 0
+        upload_time = datetime.now(timezone.utc).isoformat()
+
+        for entry in entries:
+            doc_id = str(entry["doc_id"])
+            title = str(entry.get("title", ""))
+            file_path = base_dir / str(entry["relative_path"])
+            department = str(entry.get("department", ""))
+            doc_type = str(entry.get("doc_type") or file_path.suffix.lstrip(".") or "txt").lower()
+            visibility_scope = VisibilityScope(str(entry.get("visibility_scope", VisibilityScope.DEPARTMENT.value)))
+            owner_user_id = str(entry.get("owner_user_id", ""))
+            project_ids = list(entry.get("project_ids") or [])
+            status = DocumentStatus(str(entry.get("status", DocumentStatus.ACTIVE.value)))
+            version = str(entry.get("version", "v1.0"))
+            is_latest = bool(entry.get("is_latest", True))
+            effective_at = str(entry.get("effective_at", upload_time))
+
+            if not file_path.exists():
+                failed_docs.append({"doc_id": doc_id, "error": f"file not found: {file_path}"})
+                continue
+
+            content = file_path.read_bytes()
+            checksum = compute_checksum(content)
+            prev = existing_by_id.get(doc_id)
+            unchanged = (
+                not force
+                and prev is not None
+                and prev.get("checksum") == checksum
+                and prev.get("status") == status.value
+                and prev.get("is_latest") == is_latest
+                and prev.get("visibility_scope") == visibility_scope.value
+            )
+
+            try:
+                raw_documents, section_paths = self._parser.parse(file_path, doc_type)
+                strategy = self._parser._resolver.resolve(doc_type, title)
+                chunks = self._parser.split(
+                    raw_documents,
+                    section_paths,
+                    doc_id=doc_id,
+                    file_path=file_path,
+                    department=department,
+                    doc_type=doc_type,
+                    upload_time=effective_at or upload_time,
+                    chunking_strategy=strategy,
+                    visibility_scope=visibility_scope.value,
+                    owner_user_id=owner_user_id,
+                    project_ids=project_ids,
+                    status=status.value,
+                    version=version,
+                    is_latest=is_latest,
+                )
+            except Exception as exc:
+                failed_docs.append({"doc_id": doc_id, "error": str(exc)})
+                continue
+
+            if not chunks:
+                failed_docs.append({"doc_id": doc_id, "error": "parsed 0 chunks"})
+                continue
+
+            all_chunks.extend(chunks)
+            chunk_counts.append(len(chunks))
+            by_scope[visibility_scope.value] = by_scope.get(visibility_scope.value, 0) + 1
+            by_status[status.value] = by_status.get(status.value, 0) + 1
+
+            doc_meta = DocumentMetadata(
+                doc_id=doc_id,
+                title=title,
+                source_file=file_path.name,
+                department=department,
+                visibility_scope=visibility_scope,
+                owner_user_id=owner_user_id,
+                project_ids=project_ids,
+                status=status,
+                version=version,
+                is_latest=is_latest,
+                effective_at=effective_at,
+                upload_time=prev.get("upload_time", upload_time) if prev else upload_time,
+                checksum=checksum,
+                doc_type=doc_type,
+                chunk_count=len(chunks),
+                storage_path=str(file_path),
+            )
+            existing_by_id[doc_id] = doc_meta.model_dump(mode="json")
+            if unchanged:
+                skipped_unchanged += 1
+            else:
+                ingested += 1
+
+        self._metadata_path.write_text(
+            json.dumps(list(existing_by_id.values()), ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+
+        if persist_index:
+            self._index_documents(all_chunks)
+
+        sorted_counts = sorted(chunk_counts)
+        p50 = sorted_counts[len(sorted_counts) // 2] if sorted_counts else 0
+        p95_idx = min(len(sorted_counts) - 1, int(len(sorted_counts) * 0.95)) if sorted_counts else 0
+        p95 = sorted_counts[p95_idx] if sorted_counts else 0
+
+        return {
+            "manifest": str(manifest_path),
+            "planned_docs": len(entries),
+            "ingested_docs": ingested,
+            "skipped_unchanged_docs": skipped_unchanged,
+            "failed_docs": failed_docs,
+            "indexed_docs": len(chunk_counts),
+            "total_chunks": len(all_chunks),
+            "avg_chunks_per_doc": round(len(all_chunks) / len(chunk_counts), 2) if chunk_counts else 0.0,
+            "p50_chunks_per_doc": p50,
+            "p95_chunks_per_doc": p95,
+            "by_scope": by_scope,
+            "by_status": by_status,
+        }

@@ -29,6 +29,7 @@ tiktoken==0.12.0
 
 # 向量库与文档解析
 pymilvus==2.6.12
+pypdf==7.4.1
 unstructured==0.22.27
 
 # 测试
