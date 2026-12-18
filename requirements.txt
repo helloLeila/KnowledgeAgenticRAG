@@ -33,3 +33,6 @@ unstructured==0.22.27
 
 # 测试
 pytest==9.0.3
+
+# MemoHub Markdown 属性解析
+PyYAML==6.0.3

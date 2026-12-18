@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""在当前仓库运行 MemoHub 的离线管理入口。"""
+
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ.pop("PYTHONPATH", None)
+
+if sys.argv[1:2] == ['manage']:
+    from memohub.manage import entry as main
+else:
+    from memohub.runtime import main
+
+main()
