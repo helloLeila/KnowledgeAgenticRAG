@@ -7,11 +7,65 @@ export interface QuickAction {
 
 export interface SourceFile {
   doc_id: string;
+  chunk_id?: string;
+  parent_id?: string;
+  version?: string;
   source_file: string;
+  section_path?: string;
   page_num: number;
   department: string;
   score: number;
+  rrf_score?: number;
+  rerank_score?: number;
+  rerank_provider?: string;
   snippet: string;
+  /** Parent-Child (Small-to-Big) 回填后的完整父条款或带表头完整表格正文 */
+  content?: string;
+}
+
+export interface RetrievalCandidateTrace {
+  doc_id?: string;
+  chunk_id?: string;
+  parent_id?: string;
+  version?: string;
+  source_file?: string;
+  section_path?: string;
+  page_num?: number;
+  department?: string;
+  score?: number;
+  rrf_score?: number;
+  rerank_score?: number;
+  rerank_provider?: string;
+  snippet?: string;
+  content?: string;
+}
+
+/** 后端两阶段混合检索（Dense + Okapi BM25 -> RRF -> Rerank -> Parent Dedup）全链路调试快照 */
+export interface RetrievalDebugTrace {
+  original_query: string;
+  rewritten_query: string;
+  acl_filter: string;
+  profile: string;
+  bias_mode: string;
+  dense_candidates: RetrievalCandidateTrace[];
+  sparse_candidates: RetrievalCandidateTrace[];
+  rrf_merged: RetrievalCandidateTrace[];
+  reranked_top: RetrievalCandidateTrace[];
+  low_confidence: boolean;
+  low_recall: boolean;
+  rewrite_retry_count: number;
+  fallback_triggered: string;
+  history_lookup: boolean;
+}
+
+/** LangGraph interrupt() 触发的人工审批（HITL）交互状态 */
+export interface PendingApprovalRequest {
+  approval_id: string;
+  action_type: string;
+  summary: Record<string, unknown>;
+  message: string;
+  status: "pending" | "submitting" | "approved" | "rejected";
+  decisionReason?: string;
 }
 
 export interface WeatherForecastItem {
@@ -57,6 +111,13 @@ export interface DateArtifactData {
   timezone: string;
 }
 
+export interface ApprovalArtifactData {
+  approval_id?: string;
+  action_type?: string;
+  summary?: Record<string, unknown>;
+  message?: string;
+}
+
 export interface WeatherArtifact {
   kind: "weather_card";
   version: number;
@@ -69,30 +130,23 @@ export interface DateArtifact {
   data: DateArtifactData;
 }
 
-export type ChatArtifact = WeatherArtifact | DateArtifact;
+export interface ApprovalArtifact {
+  kind: "approval_card";
+  version?: number;
+  data: ApprovalArtifactData;
+}
 
-/** LangGraph 节点级进度。后端每进入/离开一个节点都 push 一次，
- * 前端把它们累计成可视化的"步骤列表"——比如：
- *   ⟳ 检索知识库...
- *   ✓ 已筛选相关内容
- *   ⟳ 组织答案中...
- * 用来填补"模型还没吐 token"那段冷场时间。 */
+export type ChatArtifact = WeatherArtifact | DateArtifact | ApprovalArtifact;
+
+/** LangGraph 节点级进度。 */
 export interface ChatStep {
-  /** 稳定的机器 id（intent / retrieve / grade / generate ...），用于 upsert。 */
   id: string;
-  /** 给用户看的中文描述，可以随节点动态变化。 */
   label: string;
-  /** running = 进行中（spinner），done = 已完成（对勾）。 */
   state: "running" | "done";
-  /** 当前步骤的即时说明，适合简洁模式展示。 */
   detail?: string;
-  /** 可展开的过程日志，适合详细模式展示。 */
   details?: string[];
-  /** 本地 heartbeat 生成的临时说明，区别于后端真实事件。 */
   synthetic?: boolean;
-  /** 进入该步骤的时间戳（ms）。可以拿来显示"耗时 1.2s"。 */
   startedAt: number;
-  /** 离开该步骤的时间戳（ms）。仅 state=done 时有值。 */
   endedAt?: number;
 }
 
@@ -100,44 +154,102 @@ export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
-  /** 流式期间低频转换后的 Markdown HTML，避免每次 token 都重排整段正文。 */
   renderedContent?: string;
   createdAt: string;
   sources?: SourceFile[];
+  retrievalDebug?: RetrievalDebugTrace | null;
+  pendingApproval?: PendingApprovalRequest | null;
   artifacts?: ChatArtifact[];
-  /** 累积的"思考过程"原文（豆包风格折叠块的内容来源）。 */
   thinking?: string;
-  /** 流式期间展示的轻量 thinking 摘录，只保留尾部窗口，避免长文本持续重绘。 */
   thinkingPreview?: string;
-  /** 完整 thinking 原文。流结束后落到响应式对象，按需展开查看。 */
   thinkingFull?: string;
-  /** thinking 流的轻量统计信息，用于过程面板展示接收进度。 */
   thinkingStats?: {
     chars: number;
     chunks: number;
     lastUpdatedAt: number;
   };
-  /** 该助手消息开始流式响应时的时间戳（ms）。 */
   thinkingStartAt?: number;
-  /** 第一段正式回答开始流出时的时间戳（ms）。用来算"已深度思考 x 秒"。 */
   thinkingEndAt?: number;
-  /** 当前是否处于思考阶段（用于驱动 UI 的转圈/秒表）。 */
   isThinking?: boolean;
-  /** 折叠块默认收起，点击展开。 */
   thinkingExpanded?: boolean;
-  /** 整个 SSE 流是否还在进行中。done/error 后置 false，用来驱动尾部打字光标。 */
   isStreaming?: boolean;
-  /** 后端 LangGraph 节点的实时进度列表，按发生顺序保存。 */
   steps?: ChatStep[];
 }
 
 export interface KnowledgeDocument {
   doc_id: string;
+  title?: string;
   filename: string;
   department: string;
   doc_type: string;
   upload_time: string;
   chunk_count: number;
+  visibility_scope?: "public" | "department" | "private" | "project" | string;
+  owner_user_id?: string;
+  status?: "active" | "deprecated" | "sync_pending" | "parse_failed" | "index_failed" | string;
+  version?: string;
+  is_latest?: boolean;
+}
+
+export interface KnowledgeChunkDetail {
+  chunk_id: string;
+  doc_id: string;
+  chunk_index: number;
+  parent_id: string;
+  child_content: string;
+  parent_content: string;
+  section_path: string;
+  page_num: number;
+  token_count: number;
+  parent_token_count: number;
+  is_table_chunk: boolean;
+  status: string;
+  version: string;
+  is_latest: boolean;
+  visibility_scope: string;
+  department: string;
+}
+
+export interface RetrievalAuditLogItem {
+  id: number;
+  user_id: string;
+  user_roles: string[];
+  client_ip: string;
+  query: string;
+  matched_doc_ids: string[];
+  blocked_doc_ids: string[];
+  deny_reason: string;
+  fallback_triggered: string;
+  top_score: number;
+  latency_ms: number;
+  timestamp: string;
+}
+
+export interface ReadinessComponents {
+  business_db_backend: string;
+  knowledge_relational_backend: string;
+  knowledge_documents_count: number;
+  knowledge_chunks_count: number;
+  milvus_connected: boolean;
+  milvus_collection: string;
+  milvus_entities_count: number;
+  bm25_indexed_chunks: number;
+  embedding_adapter: string;
+  redis_connected: boolean;
+  langgraph_checkpointer: string;
+}
+
+export interface KnowledgeJobStatus {
+  job_id: string;
+  doc_id: string;
+  filename: string;
+  department: string;
+  submitted_by: string;
+  status: "queued" | "running" | "succeeded" | "failed" | string;
+  chunk_count: number;
+  error_message: string;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface UserProfile {

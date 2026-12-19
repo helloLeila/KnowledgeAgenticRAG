@@ -107,4 +107,57 @@ describe("openChatStream", () => {
     });
     expect(handlers.onError).not.toHaveBeenCalled();
   });
+
+  it("dispatches retrieval_debug, approval_required, reset, and supports openResumeStream", async () => {
+    const handlers = {
+      onToken: vi.fn(),
+      onSources: vi.fn(),
+      onRetrievalDebug: vi.fn(),
+      onApprovalRequired: vi.fn(),
+      onReset: vi.fn(),
+      onDone: vi.fn(),
+      onError: vi.fn(),
+    };
+
+    const mockFetch = vi.fn().mockResolvedValue(
+      makeStreamingResponse([
+        encodeSSE({ type: "reset", reason: "grounding_retry" }),
+        encodeSSE({
+          type: "retrieval_debug",
+          debug: { original_query: "劳动法", rewritten_query: "劳动法", acl_filter: 'status == "active"' },
+        }),
+        encodeSSE({
+          type: "approval_required",
+          approval_id: "apr-123",
+          action_type: "travel_booking",
+          summary: { from_city: "上海", to_city: "深圳" },
+          message: "待确认",
+        }),
+        encodeSSE({ type: "done" }),
+      ]),
+    );
+    globalThis.fetch = mockFetch;
+
+    const { openResumeStream } = await import("../src/composables/useChatStream");
+    openResumeStream(
+      "session-resume-1",
+      { approval_id: "apr-123", approved: true, reason: "ok" },
+      handlers as never,
+    );
+
+    await vi.waitFor(() => {
+      expect(handlers.onDone).toHaveBeenCalled();
+    });
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringContaining("/chat/resume"),
+      expect.objectContaining({ method: "POST" }),
+    );
+    expect(handlers.onReset).toHaveBeenCalledWith("grounding_retry");
+    expect(handlers.onRetrievalDebug).toHaveBeenCalledWith(
+      expect.objectContaining({ original_query: "劳动法" }),
+    );
+    expect(handlers.onApprovalRequired).toHaveBeenCalledWith(
+      expect.objectContaining({ approval_id: "apr-123" }),
+    );
+  });
 });

@@ -64,6 +64,8 @@ class ChatService:
             "outline": "",
             "final_answer": "",
             "sources": [],
+            "citations": [],
+            "retrieval_debug": None,
             "retry_count": 0,
             "relevant": False,
             "retrieval_score": 0.0,
@@ -123,6 +125,16 @@ class ChatService:
         sources = state.get("sources", [])
         if sources:
             await streamer.push_sources(sources)
+
+        raw_debug = state.get("retrieval_debug")
+        if raw_debug is not None and hasattr(streamer, "push_retrieval_debug"):
+            debug_dict = (
+                raw_debug.model_dump(mode="json")
+                if hasattr(raw_debug, "model_dump")
+                else (dict(raw_debug) if isinstance(raw_debug, dict) else None)
+            )
+            if debug_dict:
+                await streamer.push_retrieval_debug(debug_dict)
 
         artifacts = state.get("artifacts", [])
         if artifacts:

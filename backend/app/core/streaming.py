@@ -76,6 +76,10 @@ class SSEStreamer:
     async def push_sources(self, files: list[dict[str, Any]]) -> None:
         await self._queue.put(StreamEvent(type="source", payload={"files": files}))
 
+    async def push_retrieval_debug(self, debug: dict[str, Any]) -> None:
+        """推送企业 RAG 两阶段检索链路透视快照（Dense/BM25 粗排、RRF 融合、精排分与 ACL 过滤表达式），供前端透视抽屉可视化展示。"""
+        await self._queue.put(StreamEvent(type="retrieval_debug", payload={"debug": debug}))
+
     async def push_reset(self, *, reason: str = "") -> None:
         """推送草稿重置事件。
 

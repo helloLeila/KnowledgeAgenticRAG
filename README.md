@@ -1,370 +1,193 @@
-# 企业智能办公助手（ruirui）
+# KnowledgeAgenticRAG — 企业级受控 Agent Runtime 与双存储混合检索平台
 
-企业智能办公助手是一个面向企业内部场景的 AI 办公平台，提供统一的对话入口，覆盖知识检索、薪酬查询、个人信息查询和商旅代办四类核心业务，支持闲聊查询各地天气、日期、帮我写作等附加功能。
+面向企业内部制度问答、薪酬人事查询与商旅事务办理的生产级 **Agentic RAG + 受控事务状态机** 全栈工程（FastAPI + LangGraph 1.x + PostgreSQL 16 + Milvus 2.6 + Redis 7.4 + Vue 3 / TypeScript）。
 
-## 快速启动
+区别于常见的“单层切块 + 本地 JSON/文件向量库 + 无权限无护栏”原型，本项目将**两阶段混合检索（稠密双语语义向量 + 倒排 Okapi BM25 + 父子分块与跨块表格表头保护）**、**四级权限零窗口镜像同步与脱敏审计**、以及**高危写操作人机协同中断恢复（LangGraph `interrupt()` HITL + 唯一幂等键防重）**完整闭环在真实数据库之上，并在前端提供全链路可视化透视台。
 
-### 开发模式（推荐）
+---
+
+## 核心实测指标（20 份真实法规与 SEC 财报 PDF / 1,019 个父子分块）
+
+评测语料由 **16 部国家真实公开法律法规**（含《劳动法》2009 vs 2018、《网络安全法》2016 vs 2025、《个税法实施条例》2011 vs 2018 三组真实历史废止版本对，以及 `private` 级《公司法》2023）与 **4 份 `patronus-ai/financebench` 上市公司 SEC 8-K / 季报真实多页财务 PDF** 组成，数据全量存储于在线 **PostgreSQL 16 + Milvus 2.6.15**：
+
+| 演进阶段 | 存储与检索引擎配置 | 入库子块数 | Recall@5 | MRR@5（首位命中） | 旧版违规命中 | ACL 越权泄露 | 库外无答案拒答率 | 检索延迟 P50 / P95 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **基线 v1** | 平铺 512 切块 + 单字词集重叠 | 449 | `100.00%` | `0.9222` | `0` | `0` | `100.00%` | `13.4 ms / 21.6 ms` |
+| **升级 v2** | Parent-Child 表格保护分块 + 倒排 Okapi BM25（OOV 覆盖度阻尼） | 1,019 | `100.00%` | `0.9667` | `0` | `0` | `100.00%` | `24.7 ms / 28.0 ms` |
+| **生产态 v3** | **PostgreSQL 16 + Milvus 2.6 HNSW（384维双语向量去各向异性底噪）+ 倒排 BM25 + 乘性 RRF + 二阶段精排** | **1,019** | **`100.00%`** | **`1.0000`** | **`0`** | **`0`** | **`100.00%`** | **`23.1 ms / 32.4 ms`** |
+
+- 深度架构与排障复盘（含通俗大白话版 + 硬核技术源码版）：[docs/engineering-retrospective-2026-plain-and-technical.md](docs/engineering-retrospective-2026-plain-and-technical.md)
+- 真实文档离线评测报告：[docs/evaluation/2026-12-18-real-doc-baseline.md](docs/evaluation/2026-12-18-real-doc-baseline.md)
+- 分 PR 生产化改造方案：[docs/superpowers/plans/2026-12-18-production-upgrade-and-interview-readiness.md](docs/superpowers/plans/2026-12-18-production-upgrade-and-interview-readiness.md)
+
+---
+
+## 系统架构图
+
+### 1. LangGraph 受控 Agent Runtime 状态机（含复合意图接力、HITL 审批中断与幻觉重写）
+
+```mermaid
+flowchart TD
+    UserReq["用户请求 / 多轮追问"] --> Coref["指代消解 (最近6轮滑动窗口)<br/>intent_router_node"]
+    Coref -->|knowledge| RAG["两阶段混合检索<br/>knowledge_rag_node"]
+    Coref -->|travel_with_policy| RAG
+    Coref -->|salary / personal| AuthGate["RBAC 权限核验<br/>auth_check_node"]
+    Coref -->|travel| Travel["差标硬校验 + interrupt() 审批 + 幂等下单<br/>travel_booking_node"]
+    Coref -->|web_research_write| WebSearch["联网检索 (天气/实时资讯)<br/>web_search_node"]
+    Coref -->|direct_write / chitchat / clarify| Planner["写作大纲规划 / 快速直出<br/>planner_node"]
+
+    RAG --> Grader["1200字父块相关性评估<br/>grader_node"]
+    Grader -->|travel_with_policy 携带差标制度| Travel
+    Grader -->|relevant=True| Gen["单次流式生成 (恒定 System Prompt 保护 KV Cache)<br/>generate_node"]
+    Grader -->|relevant=False 且属企业内部问题| Gen
+    Grader -->|relevant=False 且属公开通用知识| WebSearch
+
+    AuthGate -->|通过| BizDB["PostgreSQL 参数化查询 + 服务端脱敏<br/>salary / personal_info_node"]
+    AuthGate -->|越权拒绝| Gen
+    BizDB --> Gen
+    Travel -->|挂起保存至 Postgres Checkpoint| HITL["前端商旅行程确认单<br/>POST /api/chat/resume 恢复"]
+    HITL --> Travel
+    Travel -->|已完成或驳回| Gen
+    WebSearch --> Planner
+    Planner --> Gen
+
+    Gen --> GroundCheck["数值与引用锚点忠实度核验<br/>hallucination_check_node"]
+    GroundCheck -->|未通过: 推送 SSE reset 清屏后重写| Gen
+    GroundCheck -->|核验通过| Done["持久化会话 + 推送引用与检索透视快照"]
+```
+
+### 2. 两阶段混合检索、Parent-Child 表格保护与零窗口 ACL 治理引擎
+
+```mermaid
+flowchart LR
+    subgraph Ingest["文档接入与两级分块层"]
+        RawDoc["真实 PDF / Markdown / Word"] --> Parser["章节树与真实页码解析<br/>(pypdf / 原生章节 / 可选 Docling)"]
+        Parser --> TableGuard["跨块表格识别与完整表头自动注入"]
+        TableGuard --> PCBuilder["Parent-Child 两级构建器<br/>子块 ~220 tok / 父块 768~1024 tok"]
+    end
+
+    subgraph Storage["双存储与零窗口同步层"]
+        PG["PostgreSQL 16<br/>knowledge_documents / knowledge_chunks<br/>retrieval_audit_logs / ingestion_jobs"]
+        Milvus["Milvus 2.6.15 HNSW<br/>384维多语种稠密向量 + 动态标量列"]
+        BM25["内存倒排 Okapi BM25<br/>法条复合词 + 中文二元组 + 预分词集"]
+    end
+
+    subgraph Search["在线两阶段混合检索层"]
+        Rewrite["查询改写 / 同义重试 / 真 HyDE 二次扩写"]
+        ACL["四级 ACL 前置过滤 (Pre-Filtering)<br/>public / department / project / private<br/>拦截一切 sync_pending 与过期版本"]
+        Calib["分数去失真校准<br/>余弦去各向异性底噪 (cos-0.32)/0.68<br/>BM25 OOV 查询信息覆盖度阻尼"]
+        RRF["乘性共识 RRF 融合 (k=60)"]
+        Rerank["Cross-Encoder / 本地混合二阶段精排"]
+        Backfill["按 parent_id 聚合去重<br/>自动回填完整父条款或整张表格"]
+    end
+
+    PCBuilder --> PG
+    PCBuilder --> Milvus
+    PG --> BM25
+    Rewrite --> ACL
+    ACL --> Milvus
+    ACL --> BM25
+    Milvus --> Calib
+    BM25 --> Calib
+    Calib --> RRF --> Rerank --> Backfill
+```
+
+---
+
+## 核心工程特性与可视化工作台
+
+### 1. 真数据库持久化架构（零 JSON 伪存储）
+- **PostgreSQL 16（9 张业务与治理关系表 + LangGraph Checkpoint）**：
+  - `knowledge_documents` / `knowledge_chunks`：ACID 事务存储文档版本、checksum、子块检索文本、回填父块正文、表格标记与完整 ACL 镜像字段；
+  - `retrieval_audit_logs`：自动对查询中的手机号、身份证号、工号脱敏，记录命中文档 `matched_doc_ids` 与被 ACL 拦下的 `blocked_doc_ids`；
+  - `knowledge_ingestion_jobs`：支持大 PDF `async_mode=true` 后台异步解析队列与前端实时轮询；
+  - `employees` / `payroll_records` / `travel_orders` / `chat_sessions` / `chat_turns`。
+- **Milvus 2.6.15（单容器内嵌 Etcd + Local Storage）**：内置 `LocalFastEmbedEmbeddings`（384 维中英双语 ONNX 模型，无需外部付费 Embedding Key 即可开箱生成真实语义向量），并内置 `_PyMilvus26CompatibleMilvus` 解决 `pymilvus 2.6` 新版 `ConnectionManager` 与 `langchain-milvus 0.3` 的 ORM 别名兼容问题。
+- **Redis 7.4**：存储 JWT Refresh Token Rotation 的单次消费与登出吊销 `jti` 黑名单。
+
+### 2. 一眼可看的前端工程透视与交互面板
+- **对话气泡「检索链路透视（X-Ray Drawer）」**：任意知识问答旁点击 **「检索链路透视」**，即可侧滑查看原始/改写查询、Milvus 前置 ACL 过滤表达式、四阶候选漏斗（`Dense 粗排 -> 倒排 BM25 -> RRF 融合 -> 精排去重`），并**左右双栏对照「~220 tokens 命中子块」与「回填给大模型的完整父条款/带表头表格」**。
+- **内联「商旅行程人工确认单（HITL Approval Card）」**：当商旅请求通过职级差标硬校验并触发 LangGraph `interrupt()` 时，对话流内直接渲染行程确认卡，支持填写审批备注并点击 **「批准并提交订单」/「驳回申请」**，通过 `POST /api/chat/resume` 从 Checkpoint 原地恢复执行并按幂等键落库。
+- **「知识库与安全治理中心」（三合一管理台）**：
+  - **顶部实时存储探针条**：直读 `GET /api/health/ready`，实时展示 PostgreSQL 文档/父子块数、Milvus 向量实体数、BM25 倒排块数与 Redis 在线状态；
+  - **文档与零窗口权限治理 Tab**：支持查看任意文档的 **Parent-Child 父子分块与表格表头保护抽屉**，支持在线修改可见范围/版本/废止状态（后台自动执行 `sync_pending` 零窗口期数据库 + Milvus 子块镜像同步）；
+  - **混合检索实验室（RAG Playground）Tab**：内置中英法规、SEC 财报、旧版历史追溯与库外拒答一键实测；
+  - **检索安全审计台 Tab**：实时展示 PII 脱敏查询与跨部门越权拦截证据。
+
+---
+
+## 5 分钟快速启动
+
+### 1. 启动生产级三库容器（PostgreSQL 16 + Redis 7.4 + Milvus 2.6）
 
 ```bash
-# 1. 启动生产级三件套基础设施（PostgreSQL 16 + Redis 7.4 + Milvus 2.6 单容器内嵌模式）
 docker compose up -d postgres redis milvus
+```
 
-# 2. 将 20 份真实公开法规与 SEC 财报 PDF 正式入库至 PostgreSQL + Milvus 2.6（含 384 维本地多语种 ONNX 向量）
+### 2. 安装后端环境并将 20 份真实法规与 SEC 财报 PDF 写入双库
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+
+# 如需重新拉取 20 份公开法律法规与 FinanceBench SEC 财报 PDF（仓库已内置可跳过）
+# .venv/bin/python backend/scripts/fetch_real_docs.py
+
+# 将员工/薪酬种子数据与 20 份真实文档（1,019 个父子块 + 384 维双语向量）写入 PostgreSQL 与 Milvus 2.6
 .venv/bin/python backend/scripts/ingest_real_docs.py --target default
 
-# 3. 运行 24 题真实文档混合检索、历史版本隔离与四级 ACL 零泄露评测
+# 运行 24 题真实文档混合检索、历史版本隔离与四级 ACL 零泄露评测
 .venv/bin/python backend/scripts/eval_real_docs.py
-
-# 4. 启动后端与前端
-make dev-backend
-make dev-frontend
 ```
 
-> **核心工程复盘与评测文档**：
-> - [2026 生产化全链路改造复盘（普通话大白话版 + 硬核技术版）](docs/engineering-retrospective-2026-plain-and-technical.md)
-> - [真实公开文档混合检索（PostgreSQL + Milvus 2.6 + Okapi BM25）评测报告](docs/evaluation/2026-12-18-real-doc-baseline.md)
-> - [分 PR 代码级改造方案与面试清单](docs/superpowers/plans/2026-12-18-production-upgrade-and-interview-readiness.md)
-
-首次需要演示员工/薪酬数据时，在 `backend` 目录显式执行一次 seed；服务启动不会自动重置或覆盖业务数据：
-
-```bash
-cd backend
-../.venv/bin/python -m scripts.seed_business_demo --backend sqlite
-```
-
-使用 PostgreSQL 时将 `--backend sqlite` 改为 `--backend postgres`。该命令只补入缺少的样例记录，不更新或删除已有记录。
-
-**访问地址：**
-- 前端：`http://localhost:5173`
-- 后端 API：`http://localhost:8321`
-- Milvus 可视化（Attu）：`http://localhost:8001`
-  - Attu 管理员账号：`admin` / `Milvus&100`
-  - Milvus 连接信息：Host: `milvus`, Port: `19530`（用户名密码留空）
-
-### 生产模式
-
-```bash
-# 启动所有服务（包括容器化的后端）
-docker-compose --profile production up -d
-```
-
-### 常用命令
-
-```bash
-# 查看容器状态
-docker-compose ps
-
-# 查看后端日志
-docker logs -f ruirui-backend  # 容器模式
-# 或直接看终端输出（开发模式）
-
-# 重启某个服务
-docker-compose restart milvus
-
-# 停止所有服务
-docker-compose down
-
-# 运行测试
-make test-backend
-```
-
-## 核心能力
-
-- 企业rag知识库检索：支持文档上传、切分、索引构建、检索问答和引用溯源
-- 薪酬查询：按员工、经理、HR 管理员角色控制访问范围
-- 个人信息查询：对手机号、身份证等敏感字段自动脱敏
-- 商旅代办：从自然语言中抽取出行信息，并可转发到第三方商旅接口
-- 流程可扩展：基于 LangGraph 编排节点，新业务可按节点方式接入
-- 天气查询-以卡片形式展示
-- 日期查询-当天日期以卡片展示
-- 帮我写作
-
-## 技术架构
-
-- 前端：Vue 3 + Vite + Tailwind CSS
-- 后端：FastAPI + SSE 流式输出
-- 模型层：DeepSeek 官方接口；独立保留 DashScope Embedding 配置
-- AI 编排：
-  - LangChain 负责检索、提示词、输出解析、工具调用
-  - LangGraph 负责状态、路由、条件边、重试、Checkpoint（主要）
-- 数据层：
-  - Milvus：知识库向量检索，支持 HNSW 索引与部门维度隔离
-  - PostgreSQL：结构化业务数据主后端
-  - SQLite：本地开发样例回退
-  - Redis：缓存与会话扩展预留
-- 可观测性：LangSmith
-
-## 架构分层
-
-```text
-Vue 前端
-  ├─ 登录页
-  ├─ 智能工作台
-  └─ 知识库管理页
-        │
-        ▼
-FastAPI 接口层
-  ├─ 认证
-  ├─ 聊天流式接口
-  ├─ 知识库接口
-  └─ 系统概览接口
-        │
-        ▼
-LangGraph 编排层
-  ├─ 意图识别
-  ├─ 权限判断
-  ├─ 知识检索
-  ├─ 商旅代办
-  ├─ 可信度检查
-  └─ 回答生成
-        │
-        ▼
-LangChain 能力层
-  ├─ Retriever
-  ├─ Prompt
-  ├─ OutputParser
-  ├─ Tool
-  └─ Embeddings
-        │
-        ▼
-Milvus / PostgreSQL / Redis / 外部商旅系统
-```
-
-## 项目目录（初始版本）
-
-```text
-tongtong/
-├── backend/
-│   ├── app/
-│   │   ├── agents/          # LangGraph 主图
-│   │   ├── api/             # FastAPI 路由
-│   │   ├── chains/          # LangChain 链能力
-│   │   ├── core/            # 配置、安全、日志、生命周期
-│   │   ├── models/          # Pydantic 模型
-│   │   ├── nodes/           # LangGraph 节点
-│   │   ├── services/        # 业务服务
-│   │   ├── tools/           # 工具封装
-│   │   └── vectorstore/     # Milvus 与本地回退检索
-│   ├── data/                # 样例数据、上传文件、索引和历史记录
-│   └── tests/               # 后端测试
-├── frontend/
-│   └── src/
-│       ├── components/      # 复用组件
-│       ├── composables/     # 可复用前端逻辑
-│       ├── lib/             # API 封装
-│       ├── pages/           # 页面
-│       ├── router/          # 路由守卫
-│       ├── stores/          # 登录状态
-│       └── types/           # 前端类型定义
-├── docs/
-│   └── 开发手册.md
-├── docker-compose.yml
-├── requirements.txt
-├── Makefile
-├── backend/.env.example
-└── frontend/.env.example
-```
-
-## 快速启动
-
-### 1. 准备环境变量
+### 3. 配置模型密钥（可选）并启动前后端
 
 ```bash
 cp backend/.env.example backend/.env
 cp frontend/.env.example frontend/.env
 ```
 
-这里开始就按严格前后端分离来：
-
-- `backend/.env` 只给后端用
-- `frontend/.env` 只给前端用
-
-聊天使用独立的 DeepSeek 配置。把真实 Key 填入 `backend/.env`：
-
-```env
-LLM_PROVIDER=deepseek
-DEEPSEEK_API_KEY=
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-DEEPSEEK_MODEL=deepseek-flash
-DEEPSEEK_UTILITY_MODEL=deepseek-flash
-```
-
-主模型和意图分类、抽取、评分等辅助链路均走 DeepSeek，并显式关闭思考模式。
-`DEEPSEEK_API_KEY` 留空时使用本地回退，不会继续调用旧的 MiniMax 配置。
-模型名和地址依据 [DeepSeek 官方接入文档](https://api-docs.deepseek.com/zh-cn/)（2026-10-18 核对）。
-
-Embedding 继续使用 `OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_EMBEDDING_MODEL`，
-本地已有的阿里云 `text-embedding-v3` 配置应予保留。聊天切换不需要重建向量。
-若没有可用的 Embedding 服务，将 `OPENAI_EMBEDDING_MODEL` 留空，检索会回退到本地词法路径。
-
-### 2. 启动基础设施
+- 在 `backend/.env` 中填入聊天模型密钥（支持 `DEEPSEEK_API_KEY`、`ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`；即使暂不填密钥，检索实验室、薪酬/人事结构化查询、商旅审批闭环与离线评测亦可完整运行）。
+- Embedding 默认采用 `EMBEDDING_PROVIDER=auto`（无云端 Embedding Key 时自动启用本地多语种 FastEmbed ONNX 模型直写 Milvus 2.6）。
 
 ```bash
-docker compose up -d
-```
-
-会启动这些服务：
-
-- PostgreSQL
-- Redis
-- Milvus
-- etcd
-- minio
-- backend
-
-如果你只想本地调试前后端，也可以只启动数据库相关服务：
-
-```bash
-docker compose up -d postgres redis etcd minio milvus
-```
-
-### 3. 本地启动后端
-
-首次准备虚拟环境并安装依赖：
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
-
-之后**日常启动只需要一条命令**（不需要再 `source` 激活，Makefile 直接调用 `.venv/bin/uvicorn`）：
-
-```bash
+# 终端 1：启动 FastAPI 后端（默认 http://localhost:8000）
 make dev-backend
+
+# 终端 2：启动 Vue 3 前端工作台（默认 http://localhost:5173）
+cd frontend && npm install && npm run dev
 ```
 
-看到下面这行才算成功：
+---
 
-```text
-INFO:     Application startup complete.
-INFO:     Uvicorn running on http://127.0.0.1:8000
-```
+## 内置体验账号与现场演示脚本
 
-后端地址：
+所有内置账号默认密码均为：`RuiRui123!`
 
-- 健康检查：`http://localhost:8000/api/health`
-- 系统概览：`http://localhost:8000/api/overview`
+| 角色 | 用户名 | 姓名 | 部门 | 权限范围说明 |
+| :--- | :--- | :--- | :--- | :--- |
+| **HR 管理员** | `wang.hr` | 王静 | `HR` | 可访问知识库治理中心、父子块抽检、安全审计台、全量薪酬与 `private` 法规 |
+| **知识库管理员** | `chen.kb` | 陈楠 | `IT` | 可管理所属部门知识库、执行权限版本治理与查看检索安全审计日志 |
+| **部门经理** | `zhang.min` | 张敏 | `Finance` | 可检索 `Finance` 部门 SEC 财报 PDF，查看本人及直属下属薪酬/人事信息 |
+| **普通员工** | `li.wei` | 李伟 | `Finance` | 仅可查本人薪酬/年假与 `public` + `Finance` 部门文档（查 HR 私有文档会被 ACL 拦截并记入审计台） |
+| **普通员工** | `zhao.qin` | 赵琴 | `HR` | 仅可查本人薪酬/年假与 `public` + `HR` 部门文档 |
 
-#### 常见启动问题
+### 推荐 4 步核心演示路径
+1. **演示两阶段混合检索与父子块回填**：登录 `wang.hr`，在工作台点击快捷卡片 *「《劳动法》第四十七条和解除劳动合同的经济补偿标准是怎么规定的？」*，回答完成后点击气泡下方的 **「检索链路透视」**，对比命中子块与完整父条款。
+2. **演示商旅差标硬校验与 LangGraph `interrupt()` 人工审批**：点击快捷卡片 *「按公司差旅标准，下周二帮我预订上海到深圳的经济舱，1位乘客，确认后再下单。」*，在弹出的 **商旅行程确认单** 中填写备注并点击 **「批准并提交订单」**，观察状态机从 Checkpoint 恢复并生成幂等订单号（再试发送 *「帮我订上海到深圳的头等舱」* 可观察普通员工被确定性差标规则直接拦截）。
+3. **演示父子表格表头保护与零窗口权限收紧**：进入左侧 **「知识库与安全治理」**，点击任意文档的 **「查看父子块」** 或 **「权限与版本」**；在 **「混合检索实验室」** 一键测试英文 SEC 财报、2016 旧版《网络安全法》历史追溯与“火星星际差旅餐补”库外拒答。
+4. **演示跨部门越权拦截与 PII 脱敏审计**：切换 `li.wei` 检索私有《公司法》或携带手机号提问，再切回 `wang.hr` 打开 **「检索安全审计台」**，可看到手机号已自动脱敏为 `***********` 且目标文档出现在红色 **ACL 前置拦截** 列中。
 
-**1. `ERROR: [Errno 48] Address already in use`**
+---
 
-8000 端口被旧的 uvicorn 进程占着了（多发于 `--reload` worker 没被父进程一起带走时）。一把梭：
+## 自动化测试与 CI 门禁
+
+仓库已配置 `.github/workflows/ci.yml`，每次提交自动执行全栈门禁：
 
 ```bash
-make kill-backend && make dev-backend
+# 1. 运行后端全量单元与集成测试（覆盖真 BM25、父子表格分块、ACL 零窗口治理、审计落库、HITL 恢复等 350+ 用例）
+cd backend && ../.venv/bin/python -m pytest tests -q
+
+# 2. 运行前端组件与 SSE 流式协议测试 + TypeScript / Vite 生产构建校验
+cd frontend && npm test -- --run && npm run build
 ```
-
-`make kill-backend` 会同时清掉端口占用进程和遗留的 uvicorn 子进程。
-
-**2. 启动卡在 `Waiting for application startup.` 不动**
-
-通常是 lifespan 阶段调用 Embedding 接口超时。如果你用的模型供应商（例如 MiniMax 国内版）**没有提供 OpenAI 兼容的 Embedding 模型**，请把 `backend/.env` 里的 `OPENAI_EMBEDDING_MODEL` 留空，知识库会自动回退到本地词法检索。改完 `backend/.env` 必须重启后端才会生效（`get_settings()` 有缓存）。
-
-**3. 模型名 404 / 一直报错**
-
-OpenAI 兼容接口的 `OPENAI_MODEL` **大小写敏感**。MiniMax 的正确写法是 `MiniMax-M2.7`，写成 `minimax-m2.7` 会 404。
-
-**4. 改了 `backend/.env` 但行为没变**
-
-后端没有重启。`Ctrl+C` 停掉旧进程后重新 `make dev-backend`。
-
-### 4. 本地启动前端
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-前端地址：
-
-- `http://localhost:5173`
-
-## 体验账号
-
-所有样例账号默认密码相同：`RuiRui123!`
-
-| 角色 | 用户名 | 姓名 | 说明 |
-| --- | --- | --- | --- |
-| 员工 | `li.wei` | 李伟 | 可查本人薪酬与个人信息 |
-| 员工 | `zhao.qin` | 赵琴 | 可查本人薪酬与个人信息 |
-| 经理 | `zhang.min` | 张敏 | 可查看本人及直属下属信息 |
-| HR 管理员 | `wang.hr` | 王静 | 可查看全量薪酬与人事信息 |
-| 知识库管理员 | `chen.kb` | 陈楠 | 可管理知识库文档 |
-
-## 推荐体验路径
-
-登录后可以直接尝试下面几类问题：
-
-- 知识库：`帮我总结公司的差旅报销标准，并列出关键限制条件。`
-- 薪酬：`请查询我本月的薪酬总包。`
-- 个人信息：`帮我查看我的合同到期日、剩余年假和部门信息。`
-- 商旅代办：`下周二帮我预订上海到深圳的商务舱，2位乘客。`
-
-## 商旅接口接入
-
-如果你已经有第三方商旅系统，可以在 `backend/.env` 中配置：
-
-```env
-TRAVEL_API_BASE_URL=https://travel.example.com
-TRAVEL_API_PATH=/orders
-TRAVEL_API_AUTH_TOKEN=your-token
-TRAVEL_API_TIMEOUT_SECONDS=10
-TRAVEL_API_FALLBACK_ENABLED=true
-```
-
-配置后，商旅模块会优先把结构化结果转发给外部接口；如果接口不可用，并且 `TRAVEL_API_FALLBACK_ENABLED=true`，系统会自动回退到本地订单确认逻辑。
-
-如果你现在还没有真实商旅接口地址，`TRAVEL_API_BASE_URL` 直接留空即可，项目会默认走本地下单回退，不影响演示和开发。
-
-## 开发命令
-
-```bash
-make backend-install     # 安装后端依赖
-make dev-backend         # 启动后端（venv 内 uvicorn，无需手动激活）
-make kill-backend        # 强杀占用 8000 端口的后端进程
-make frontend-install    # 安装前端依赖
-make dev-frontend        # 启动前端
-make test                # 运行后端测试
-make build-frontend      # 校验前端构建
-make compose-up          # 启动基础设施（PostgreSQL / Milvus / etcd / minio / Redis）
-```
-
-## 当前实现说明
-
-- LangGraph 已接通意图识别、权限校验、知识检索、商旅代办、回答生成和可信度检查链路
-- LangChain 已用于 Prompt、Retriever、OutputParser、Tool、Embeddings 等节点内部能力
-- Milvus 不可用时，会自动退回到本地词法检索，保证开发环境可运行
-- PostgreSQL 不可用时，会自动退回到本地 SQLite 样例库，保证业务链路不断
-
-### 企业知识库 RAG 核心升级（50 Commit）
-
-知识检索链路已完成企业级 RAG 架构升级，检索流程统一为：
-**Query Rewrite → ACL → Hybrid Retrieval（dense + sparse）→ RRF 融合 → Rerank 精排 → Citation 打包 → Grounded Answer**
-
-核心能力与实现状态：
-
-| 阶段 | 实现文件 | 说明 |
-|------|----------|------|
-| Query Rewrite | `app/services/query_rewrite_service.py` | 轻量规则改写、关键词提取（上限 5 个，停用词过滤）、改写黑名单（工号/合同号/项目编码）、改写重试（最多 1 次）、HyDE 白名单 |
-| ACL | `app/services/access_policy_service.py` | 统一访问策略解析，支持 public / department / private / project 权限范围，管理员可查看 private 文档 |
-| Hybrid Retrieval | `app/vectorstore/milvus_client.py` | dense（Milvus 向量检索）+ sparse（本地 BM25），统一 ACL 过滤，支持三档 profile（faq_low_cost / standard / high_recall）与全局 bias 模式（balanced / semantic_bias / keyword_bias） |
-| RRF 融合 | `app/vectorstore/milvus_client.py` | rank_constant=60，候选按 chunk_id 去重 |
-| Rerank | `app/services/rerank_service.py` | 基于分数的近似重排，standard 档默认 30~50 输入，high_recall 档最大 80 |
-| Fallback | `app/chains/rag_chain.py` | 低召回（< 5）时依次触发：rewrite retry → 临时升档（high_recall，单请求自动降回）→ HyDE 白名单检测 → 保守回答；低置信度（< 3）时返回保守回答 |
-| History Lookup | `app/chains/rag_chain.py` | 查询含"旧版本/历史版本/作废制度"等关键词时自动开启，允许命中 deprecated 文档 |
-| Citation | `app/chains/rag_chain.py` | 检索结果打包为 CitationItem（doc_id / chunk_id / source_file / section_path / snippet），section_path 缺失时回退为"source_file · 第 N 片段" |
-| Debug Trace | `app/services/retrieval_debug_service.py` | 记录各阶段中间结果（dense / sparse / RRF / rerank 候选、改写重试次数、fallback 动作、history_lookup 状态） |
-| Audit Log | `app/services/retrieval_audit_service.py` | 记录用户身份、请求上下文、匹配/阻挡文档、拒绝原因；查询含身份证号/手机号/工号时自动脱敏 |
-| 节点整合 | `app/nodes/knowledge_rag_node.py` | 已接入新链路，返回 KnowledgeAnswerPayload；同时保留 draft_answer / sources / retrieved_docs 供旧节点兼容 |
-| 接口 | `app/api/routes/knowledge.py` | 新增 `POST /api/knowledge/search`，直接返回结构化 KnowledgeAnswerPayload（含 answer、citations、retrieval_debug） |
-
-**兼容性说明**：`run_rag_chain` 保留旧接口签名作为兼容层，`knowledge_rag_node` 与 `grader_node` 同时支持新旧 payload，过渡期内现有 LangGraph 工作流无需改动。
-
-## 文档
-
-- 面向初学者的说明见 [docs/开发手册.md](/Users/leila/Documents/coding/tongtong/docs/开发手册.md)
-- 后端单独启动说明见 [docs/后端启动手册.md](/Users/leila/Documents/coding/tongtong/docs/后端启动手册.md)

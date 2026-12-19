@@ -47,10 +47,13 @@ async def travel_booking_node(state: dict) -> dict:
             },
         }
 
-    # 2. 高危写操作人工确认挂起（生产环境强制开启，开发/测试可通过 travel_require_approval 开启）
+    # 2. 高危写操作人工确认挂起（生产环境、开启 travel_require_approval 或用户在指令中显式要求“先确认/审批确认”时触发）
     settings = get_settings()
+    explicit_confirm_requested = any(
+        kw in query for kw in ("先让我确认", "人工确认", "审批确认", "确认后再下单", "待我确认")
+    )
     approval_id = ""
-    if settings.travel_require_approval or settings.app_env == "production":
+    if settings.travel_require_approval or settings.app_env == "production" or explicit_confirm_requested:
         default_approval_id = f"apr-{uuid4().hex[:10]}"
         decision = interrupt(
             {

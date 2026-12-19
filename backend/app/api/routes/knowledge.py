@@ -140,25 +140,40 @@ async def get_ingestion_job_status(
 
 
 @router.get("/list", response_model=KnowledgeListResponse)
-async def list_documents(current_user: CurrentUser = Depends(get_current_user)) -> KnowledgeListResponse:
-    """列出当前用户权限可见的知识库文档（数据直读关系型数据库 `knowledge_documents`）。"""
+async def list_documents(
+    include_all_versions: bool = Query(default=False),
+    current_user: CurrentUser = Depends(get_current_user),
+) -> KnowledgeListResponse:
+    """列出当前用户权限可见的知识库文档（管理员传 `include_all_versions=true` 时可一并查看历史废止版本以便治理）。"""
     documents = get_knowledge_service().list_documents()
-    access_policy = resolve_access_policy(current_user, all_documents=documents)
+    is_admin = current_user.role in {"hr_admin", "knowledge_admin"}
+    access_policy = resolve_access_policy(
+        current_user,
+        all_documents=documents,
+        history_lookup=bool(include_all_versions and is_admin),
+    )
     visible_items: list[KnowledgeDocumentItem] = []
     for raw in documents:
         metadata = DocumentMetadata.model_validate(raw)
-        if metadata.status != DocumentStatus.ACTIVE or not metadata.is_latest:
-            continue
-        if not chunk_should_be_visible(metadata.model_dump(mode="json"), access_policy, current_user):
-            continue
+        if not (include_all_versions and is_admin):
+            if metadata.status != DocumentStatus.ACTIVE or not metadata.is_latest:
+                continue
+            if not chunk_should_be_visible(metadata.model_dump(mode="json"), access_policy, current_user):
+                continue
         visible_items.append(
             KnowledgeDocumentItem(
                 doc_id=metadata.doc_id,
+                title=metadata.title or str(raw.get("filename") or metadata.source_file),
                 filename=str(raw.get("filename") or metadata.source_file),
                 department=metadata.department,
                 doc_type=metadata.doc_type,
                 upload_time=metadata.upload_time,
                 chunk_count=metadata.chunk_count,
+                visibility_scope=metadata.visibility_scope.value,
+                owner_user_id=metadata.owner_user_id,
+                status=metadata.status.value,
+                version=metadata.version,
+                is_latest=metadata.is_latest,
             )
         )
     return KnowledgeListResponse(items=visible_items)

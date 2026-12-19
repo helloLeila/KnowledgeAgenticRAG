@@ -70,14 +70,20 @@ class ChunkMetadata(BaseModel):
 
 
 class KnowledgeDocumentItem(BaseModel):
-    """知识库文档元信息。"""
+    """知识库文档元信息（含四级可见范围、版本与生命周期状态，供治理台直观呈现）。"""
 
     doc_id: str
+    title: str = ""
     filename: str
     department: str
     doc_type: str
     upload_time: str
     chunk_count: int
+    visibility_scope: str = "department"
+    owner_user_id: str = ""
+    status: str = "active"
+    version: str = "v1.0"
+    is_latest: bool = True
 
 
 class KnowledgeListResponse(BaseModel):

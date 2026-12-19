@@ -4,11 +4,19 @@ import { marked } from "marked";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 
 import DateArtifactCard from "./DateArtifactCard.vue";
+import TravelApprovalCard from "./TravelApprovalCard.vue";
 import WeatherArtifactCard from "./WeatherArtifactCard.vue";
-import type { ChatArtifact, ChatMessage } from "../types";
+import type { ChatArtifact, ChatMessage, PendingApprovalRequest } from "../types";
 
 const props = defineProps<{
   message: ChatMessage;
+}>();
+
+const emit = defineEmits<{
+  inspectRetrieval: [message: ChatMessage];
+  approvalDecision: [
+    payload: { message: ChatMessage; approvalId: string; approved: boolean; reason: string },
+  ];
 }>();
 
 const expanded = ref(false);
@@ -215,7 +223,31 @@ const htmlContent = computed(() => {
   return renderMarkdown(props.message.content);
 });
 
-const artifacts = computed(() => props.message.artifacts ?? []);
+const artifacts = computed(() =>
+  (props.message.artifacts ?? []).filter((a) => a.kind !== "approval_card"),
+);
+
+// 优先读取实时流式挂起的 pendingApproval；若为历史会话重放，则从 approval_card artifact 恢复只读展示卡片
+const effectiveApproval = computed<PendingApprovalRequest | null>(() => {
+  if (props.message.pendingApproval) {
+    return props.message.pendingApproval;
+  }
+  const approvalArt = (props.message.artifacts ?? []).find((a) => a.kind === "approval_card");
+  if (!approvalArt || approvalArt.kind !== "approval_card") return null;
+  const d = approvalArt.data ?? {};
+  if (!d.approval_id) return null;
+  return {
+    approval_id: d.approval_id,
+    action_type: d.action_type ?? "travel_booking",
+    summary: d.summary ?? {},
+    message: d.message ?? "",
+    status: "pending",
+  };
+});
+
+const hasRetrievalInsight = computed(
+  () => Boolean(props.message.retrievalDebug) || Boolean(props.message.sources?.length),
+);
 
 function isWeatherArtifact(artifact: ChatArtifact): artifact is Extract<ChatArtifact, { kind: "weather_card" }> {
   return artifact.kind === "weather_card";
@@ -223,6 +255,15 @@ function isWeatherArtifact(artifact: ChatArtifact): artifact is Extract<ChatArti
 
 function isDateArtifact(artifact: ChatArtifact): artifact is Extract<ChatArtifact, { kind: "date_card" }> {
   return artifact.kind === "date_card";
+}
+
+function onApprovalDecide(decision: { approvalId: string; approved: boolean; reason: string }): void {
+  emit("approvalDecision", {
+    message: props.message,
+    approvalId: decision.approvalId,
+    approved: decision.approved,
+    reason: decision.reason,
+  });
 }
 </script>
 
@@ -374,6 +415,13 @@ function isDateArtifact(artifact: ChatArtifact): artifact is Extract<ChatArtifac
         />
       </div>
 
+      <!-- 商旅高危写操作人工审批确认卡（LangGraph interrupt() HITL） -->
+      <TravelApprovalCard
+        v-if="message.role === 'assistant' && effectiveApproval"
+        :approval="effectiveApproval"
+        @decide="onApprovalDecide"
+      />
+
       <!--
         打字光标：在助手气泡的"思考结束 → 流仍未 done"窗口期闪烁，
         让用户明确感知"还在出字"，避免文字稳定后误以为已结束。
@@ -397,26 +445,42 @@ function isDateArtifact(artifact: ChatArtifact): artifact is Extract<ChatArtifac
       -->
       <slot name="actions" :message="message" />
 
-      <div v-if="message.sources?.length" class="bubble__sources">
-        <button
-          type="button"
-          class="bubble__sources-toggle"
-          @click="expanded = !expanded"
-        >
-          {{ expanded ? "收起来源" : "查看来源" }}
-        </button>
+      <div v-if="hasRetrievalInsight" class="bubble__sources">
+        <div class="bubble__sources-bar">
+          <button
+            v-if="message.sources?.length"
+            type="button"
+            class="bubble__sources-toggle"
+            @click="expanded = !expanded"
+          >
+            {{ expanded ? "收起来源" : `查看引用来源 (${message.sources.length})` }}
+          </button>
+          <button
+            type="button"
+            class="bubble__xray-btn"
+            @click="emit('inspectRetrieval', message)"
+          >
+            检索链路透视
+            <span v-if="message.sources?.[0]?.score" class="bubble__xray-score">
+              Top {{ Number(message.sources[0].score).toFixed(2) }}
+            </span>
+          </button>
+        </div>
 
-        <div v-if="expanded" class="bubble__sources-list">
+        <div v-if="expanded && message.sources?.length" class="bubble__sources-list">
           <div
-            v-for="source in message.sources"
-            :key="`${source.doc_id}-${source.page_num}`"
+            v-for="(source, sIdx) in message.sources"
+            :key="`${source.doc_id}-${source.chunk_id || source.page_num}-${sIdx}`"
             class="bubble__source-item"
           >
             <div class="bubble__source-meta">
+              <span class="bubble__source-cite">C{{ sIdx + 1 }}</span>
               <span class="bubble__source-name">{{ source.source_file }}</span>
-              <span>第{{ source.page_num }}段</span>
-              <span>{{ source.department }}</span>
-              <span>相关度 {{ source.score }}</span>
+              <span v-if="source.version">{{ source.version }}</span>
+              <span v-if="source.section_path">{{ source.section_path }}</span>
+              <span>第{{ source.page_num }}页</span>
+              <span v-if="source.department">{{ source.department }}</span>
+              <span>精排分 {{ Number(source.score).toFixed(3) }}</span>
             </div>
             <p class="bubble__source-snippet">
               {{ source.snippet }}
@@ -898,5 +962,51 @@ function isDateArtifact(artifact: ChatArtifact): artifact is Extract<ChatArtifac
 
 .thinking__step-log p + p {
   margin-top: 3px;
+}
+
+.bubble__sources-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.bubble__xray-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(179, 0, 0, 0.24);
+  background: #fff5f5;
+  color: #b30000;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.bubble__xray-btn:hover {
+  background: #fee2e2;
+  border-color: #b30000;
+}
+
+.bubble__xray-score {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #ffffff;
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bubble__source-cite {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #b30000;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-family: "JetBrains Mono", "SFMono-Regular", Consolas, monospace;
 }
 </style>

@@ -54,6 +54,8 @@ class GraphState(TypedDict, total=False):
     outline: str
     final_answer: str
     sources: list[dict[str, Any]]
+    citations: list[Any]
+    retrieval_debug: Any
     retry_count: int
     relevant: bool
     retrieval_score: float

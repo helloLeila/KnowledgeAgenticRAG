@@ -31,7 +31,7 @@ const navItems = computed(() => {
   const items = [{ to: "/workspace", label: "工作台", hint: "会话、问答与流程处理" }];
 
   if (sessionState.user?.role === "hr_admin" || sessionState.user?.role === "knowledge_admin") {
-    items.push({ to: "/knowledge", label: "知识库管理", hint: "文档上传、入库与清理" });
+    items.push({ to: "/knowledge", label: "知识库与安全治理", hint: "父子分块、零窗口权限与检索审计" });
   }
 
   return items;

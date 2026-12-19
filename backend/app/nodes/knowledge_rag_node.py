@@ -89,11 +89,16 @@ async def knowledge_rag_node(state: dict) -> dict:
             {
                 "doc_id": c.doc_id,
                 "chunk_id": c.chunk_id,
+                "parent_id": str(matched.get("parent_id", "")),
+                "version": c.version or str(matched.get("version", "")),
                 "source_file": c.source_file,
                 "section_path": section_path,
                 "page_num": page_num,
                 "department": department,
                 "score": score,
+                "rrf_score": float(matched.get("rrf_score", 0.0) or 0.0),
+                "rerank_score": float(matched.get("rerank_score", score) or score),
+                "rerank_provider": str(matched.get("rerank_provider", "")),
                 "snippet": c.snippet,
                 "content": full_content,
             }

@@ -1,18 +1,14 @@
 import { getApiBaseUrl } from "../lib/api";
 import { sessionState } from "../stores/session";
-import type { ChatArtifact, SourceFile } from "../types";
+import type { ChatArtifact, RetrievalDebugTrace, SourceFile } from "../types";
 
 // SSE 协议：事件之间用空行（\n\n）分隔，每行以 "data:" 开头。
-// 后端 app/core/streaming.py 的 iter_sse 就是按这个格式输出紧凑 JSON。
 const SSE_EVENT_DELIMITER = "\n\n";
 const SSE_DATA_PREFIX = "data:";
 
-type StreamHandlers = {
+export type StreamHandlers = {
   onToken: (token: string) => void;
   onThinking?: (chunk: string) => void;
-  /** 后端 LangGraph 节点级进度。step 是稳定 id（intent/retrieve/grade/...），
-   * label 是给用户看的中文，state 取 running | done。
-   * 在'模型还没吐 token'的几秒里，前端用这个事件驱动"步骤列表"UI。 */
   onStatus?: (step: string, label: string, state: "running" | "done") => void;
   onProgress?: (step: string, detail: string) => void;
   onTrace?: (
@@ -22,10 +18,12 @@ type StreamHandlers = {
     detail: string,
   ) => void;
   onSources: (sources: SourceFile[]) => void;
+  /** 接收后端两阶段检索链路透视数据（Dense / Okapi BM25 / RRF / Rerank / ACL 表达式） */
+  onRetrievalDebug?: (debug: RetrievalDebugTrace) => void;
   onArtifact?: (artifact: ChatArtifact) => void;
-  /** 当后端后置忠实度校验打回重写时触发，前端据此清空上一版未通过校验的草稿文本 */
+  /** 后置忠实度核验（hallucination_check_node）打回重写前清空草稿气泡 */
   onReset?: (reason: string) => void;
-  /** 当高危写操作（如商旅下单）触发 LangGraph interrupt 人工确认时回调 */
+  /** LangGraph interrupt() 挂起等待人工审批确认（如商旅下单） */
   onApprovalRequired?: (payload: {
     approval_id: string;
     action_type: string;
@@ -36,7 +34,6 @@ type StreamHandlers = {
   onError: (message: string) => void;
 };
 
-/** openChatStream 的返回句柄。调用方用 close() 主动中止（底层走 AbortController）。 */
 export type ChatStreamHandle = {
   close: () => void;
 };
@@ -45,6 +42,7 @@ type StreamPayload = {
   type: string;
   content?: string;
   files?: SourceFile[];
+  debug?: RetrievalDebugTrace;
   message?: string;
   artifact?: ChatArtifact;
   step?: string;
@@ -57,7 +55,6 @@ type StreamPayload = {
   summary?: Record<string, unknown>;
 };
 
-// 把一个已解析的事件分发给对应回调。返回 true 表示流应当结束（done/error）。
 function dispatchEvent(payload: StreamPayload, handlers: StreamHandlers): boolean {
   switch (payload.type) {
     case "token":
@@ -67,7 +64,6 @@ function dispatchEvent(payload: StreamPayload, handlers: StreamHandlers): boolea
       handlers.onThinking?.(payload.content ?? "");
       return false;
     case "status":
-      // step/label/state 三件套缺字段就忽略，让前端对协议升级保持兼容。
       if (payload.step && payload.label && payload.state) {
         handlers.onStatus?.(payload.step, payload.label, payload.state);
       }
@@ -84,6 +80,11 @@ function dispatchEvent(payload: StreamPayload, handlers: StreamHandlers): boolea
       return false;
     case "source":
       handlers.onSources(payload.files ?? []);
+      return false;
+    case "retrieval_debug":
+      if (payload.debug) {
+        handlers.onRetrievalDebug?.(payload.debug);
+      }
       return false;
     case "artifact":
       if (payload.artifact) {
@@ -114,9 +115,6 @@ function dispatchEvent(payload: StreamPayload, handlers: StreamHandlers): boolea
   }
 }
 
-// 从缓冲区里拆出所有「完整」的 SSE 事件并解析为 JSON。
-// 最后一段可能是被 chunk 边界截断的半条事件，原样作为 rest 留到下一块再拼。
-// 这是 fetch 读流相比 EventSource 必须自己做的拆包：一条 JSON 可能跨多个 chunk。
 function drainEvents(buffer: string): { payloads: StreamPayload[]; rest: string } {
   const segments = buffer.split(SSE_EVENT_DELIMITER);
   const rest = segments.pop() ?? "";
@@ -133,23 +131,20 @@ function drainEvents(buffer: string): { payloads: StreamPayload[]; rest: string 
     try {
       payloads.push(JSON.parse(json) as StreamPayload);
     } catch {
-      // \n\n 已标记事件完整，正常不会走到这里；保留 catch 做防御，不让单条坏数据中断整条流。
+      // 忽略单条损坏帧，避免打断整条 SSE 流
     }
   }
   return { payloads, rest };
 }
 
-export function openChatStream(
-  sessionId: string,
-  query: string,
+function startPostSseStream(
+  endpointPath: string,
+  bodyPayload: Record<string, unknown>,
   handlers: StreamHandlers,
 ): ChatStreamHandle {
-  // AbortController 既用于用户主动中止（close），也用于组件卸载时清理。
   const controller = new AbortController();
 
   const run = async (): Promise<void> => {
-    // 走 POST + Authorization 头：发消息是有副作用的写操作，语义上就该用 POST；
-    // token 放请求头而不是 URL，避免泄露到浏览器历史和服务端访问日志。
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (sessionState.accessToken) {
       headers.Authorization = `Bearer ${sessionState.accessToken}`;
@@ -157,14 +152,13 @@ export function openChatStream(
 
     let response: Response;
     try {
-      response = await fetch(`${getApiBaseUrl()}/chat/stream`, {
+      response = await fetch(`${getApiBaseUrl()}${endpointPath}`, {
         method: "POST",
         headers,
-        body: JSON.stringify({ session_id: sessionId, query }),
+        body: JSON.stringify(bodyPayload),
         signal: controller.signal,
       });
     } catch (error) {
-      // 用户主动中止不算错误，其余网络异常才上报。
       if ((error as Error).name !== "AbortError") {
         handlers.onError("连接中断，请稍后重试。");
       }
@@ -177,8 +171,6 @@ export function openChatStream(
     }
 
     const reader = response.body.getReader();
-    // stream:true 让 TextDecoder 跨 chunk 缓存不完整的多字节序列，
-    // 否则一个中文字符（UTF-8 占 3 字节）被切在 chunk 边界上会解码成乱码。
     const decoder = new TextDecoder("utf-8");
     let buffer = "";
 
@@ -207,7 +199,6 @@ export function openChatStream(
         handlers.onError("连接中断，请稍后重试。");
       }
     } finally {
-      // 无论正常结束、提前 break（done/error）还是被中止，都取消 reader 以关闭连接。
       await reader.cancel().catch(() => undefined);
     }
   };
@@ -217,4 +208,30 @@ export function openChatStream(
   return {
     close: () => controller.abort(),
   };
+}
+
+export function openChatStream(
+  sessionId: string,
+  query: string,
+  handlers: StreamHandlers,
+): ChatStreamHandle {
+  return startPostSseStream("/chat/stream", { session_id: sessionId, query }, handlers);
+}
+
+/** 从 LangGraph interrupt() 审批挂起点恢复执行并继续读取 SSE 流（调用 POST /api/chat/resume） */
+export function openResumeStream(
+  sessionId: string,
+  decision: { approval_id: string; approved: boolean; reason?: string },
+  handlers: StreamHandlers,
+): ChatStreamHandle {
+  return startPostSseStream(
+    "/chat/resume",
+    {
+      session_id: sessionId,
+      approval_id: decision.approval_id,
+      approved: decision.approved,
+      reason: decision.reason ?? "",
+    },
+    handlers,
+  );
 }

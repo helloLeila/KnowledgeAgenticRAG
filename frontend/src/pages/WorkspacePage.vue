@@ -15,7 +15,12 @@ import { clearSession } from "../stores/session";
 import AppSidebar from "../components/AppSidebar.vue";
 import ChatMessageBubble from "../components/ChatMessageBubble.vue";
 import QuickActionCards from "../components/QuickActionCards.vue";
-import { openChatStream, type ChatStreamHandle } from "../composables/useChatStream";
+import RetrievalInspectorDrawer from "../components/RetrievalInspectorDrawer.vue";
+import {
+  openChatStream,
+  openResumeStream,
+  type ChatStreamHandle,
+} from "../composables/useChatStream";
 import { requestJson } from "../lib/api";
 import { sessionState } from "../stores/session";
 import type {
@@ -24,33 +29,34 @@ import type {
   ChatMessage,
   HistorySession,
   QuickAction,
+  RetrievalDebugTrace,
   SourceFile,
 } from "../types";
 
 const quickActions: QuickAction[] = [
   {
-    key: "知识库",
-    title: "查询企业制度",
-    description: "检索上传到知识库中的规章、FAQ 和操作手册。",
-    prompt: "帮我总结公司的差旅报销标准，并列出关键限制条件。",
+    key: "法规与制度检索",
+    title: "混合检索与父子块透视",
+    description: "体验 Milvus 2.6 稠密向量 + 倒排 BM25 + 父子分块回填，可点开透视抽屉查看各路得分。",
+    prompt: "《劳动法》第四十七条和解除劳动合同的经济补偿标准是怎么规定的？",
   },
   {
-    key: "薪酬",
-    title: "查询薪酬信息",
-    description: "按用户角色自动控制可见薪酬范围和字段。",
+    key: "薪酬权限隔离",
+    title: "查询薪酬与字段脱敏",
+    description: "基于 PostgreSQL 参数化查询与角色 RBAC 自动控制可见薪酬范围。",
     prompt: "请查询我本月的薪酬总包。",
   },
   {
-    key: "个人信息",
-    title: "查看年假与合同",
-    description: "自动返回可读信息，并对敏感字段执行脱敏。",
+    key: "个人信息脱敏",
+    title: "查看年假与合同信息",
+    description: "自动返回剩余年假与合同周期，并对手机号和身份证执行服务端脱敏。",
     prompt: "帮我查看我的合同到期日、剩余年假和部门信息。",
   },
   {
-    key: "商旅代办",
-    title: "发起出行申请",
-    description: "从自然语言中抽取出发地、日期、人数和舱位。",
-    prompt: "下周二帮我预订上海到深圳的商务舱，2位乘客。",
+    key: "商旅审批中断",
+    title: "差标核验与人工审批下单",
+    description: "先走差标确定性硬校验，再触发 LangGraph interrupt() 审批卡片与幂等落库。",
+    prompt: "按公司差旅标准，下周二帮我预订上海到深圳的经济舱，1位乘客，确认后再下单。",
   },
 ];
 
@@ -62,8 +68,17 @@ const composer = ref("");
 const streaming = ref(false);
 const errorMessage = ref("");
 const scrollAreaRef = ref<HTMLDivElement | null>(null);
+const inspectorOpen = ref(false);
+const inspectedDebug = ref<RetrievalDebugTrace | null>(null);
+const inspectedSources = ref<SourceFile[]>([]);
 let streamHandle: ChatStreamHandle | null = null;
 let scrollTimer: number | null = null;
+
+function openRetrievalInspector(msg: ChatMessage): void {
+  inspectedDebug.value = msg.retrievalDebug ?? null;
+  inspectedSources.value = msg.sources ?? [];
+  inspectorOpen.value = true;
+}
 
 const HEARTBEAT_DETAILS = [
   "正在整理上下文",
@@ -431,6 +446,36 @@ async function sendMessage(input?: unknown): Promise<void> {
     onSources(sources: SourceFile[]) {
       assistantMessage.sources = sources;
     },
+    onRetrievalDebug(debug: RetrievalDebugTrace) {
+      assistantMessage.retrievalDebug = debug;
+    },
+    onReset(reason: string) {
+      // 后置忠实度核验（hallucination_check_node）打回重写：清空未通过核验的草稿，避免新旧答案混排
+      pendingContent = "";
+      assistantMessage.content = "";
+      upsertStep({
+        id: "hallucination_check",
+        label: "依据忠实度复核重写",
+        state: "running",
+        detail: reason || "发现未受原文支撑的表述，正在重新组织",
+      });
+    },
+    onApprovalRequired(payload) {
+      noteStreamEvent();
+      assistantMessage.pendingApproval = {
+        approval_id: payload.approval_id,
+        action_type: payload.action_type,
+        summary: payload.summary,
+        message: payload.message,
+        status: "pending",
+      };
+      upsertStep({
+        id: "approval_gate",
+        label: "等待人工审批确认",
+        state: "done",
+        detail: "状态机已保存至 Checkpoint 并释放工作协程",
+      });
+    },
     onArtifact(artifact: ChatArtifact) {
       assistantMessage.artifacts = [...(assistantMessage.artifacts ?? []), artifact];
     },
@@ -468,6 +513,99 @@ async function sendMessage(input?: unknown): Promise<void> {
       errorMessage.value = message;
     },
   });
+}
+
+// 处理商旅 HITL 审批确认卡片点击：调用 POST /api/chat/resume 恢复 LangGraph 执行并走幂等键下单
+function handleApprovalDecision(payload: {
+  message: ChatMessage;
+  approvalId: string;
+  approved: boolean;
+  reason: string;
+}): void {
+  if (streaming.value) return;
+  const targetApproval = payload.message.pendingApproval;
+  if (targetApproval) {
+    targetApproval.status = "submitting";
+    targetApproval.decisionReason = payload.reason;
+  }
+
+  errorMessage.value = "";
+  streaming.value = true;
+  const resumeAssistantMsg = appendAssistantMessage();
+  resumeAssistantMsg.steps = [
+    {
+      id: "resume",
+      label: payload.approved ? "恢复状态机并幂等提交订单" : "恢复状态机并取消行程",
+      state: "running",
+      detail: payload.reason,
+      startedAt: Date.now(),
+    },
+  ];
+
+  streamHandle?.close();
+  streamHandle = openResumeStream(
+    currentSessionId.value,
+    {
+      approval_id: payload.approvalId,
+      approved: payload.approved,
+      reason: payload.reason,
+    },
+    {
+      onToken(token) {
+        if (resumeAssistantMsg.isThinking) {
+          resumeAssistantMsg.isThinking = false;
+          resumeAssistantMsg.thinkingEndAt = Date.now();
+        }
+        resumeAssistantMsg.content += token;
+      },
+      onStatus(step, label, state) {
+        const steps = resumeAssistantMsg.steps ?? [];
+        const found = steps.find((s) => s.id === step);
+        if (found) {
+          found.label = label;
+          found.state = state;
+          if (state === "done") found.endedAt = Date.now();
+        } else {
+          steps.push({
+            id: step,
+            label,
+            state,
+            startedAt: Date.now(),
+            endedAt: state === "done" ? Date.now() : undefined,
+          });
+        }
+        resumeAssistantMsg.steps = steps;
+      },
+      onSources(sources) {
+        resumeAssistantMsg.sources = sources;
+      },
+      onRetrievalDebug(debug) {
+        resumeAssistantMsg.retrievalDebug = debug;
+      },
+      async onDone() {
+        if (targetApproval) {
+          targetApproval.status = payload.approved ? "approved" : "rejected";
+        }
+        for (const st of resumeAssistantMsg.steps ?? []) {
+          st.state = "done";
+          if (!st.endedAt) st.endedAt = Date.now();
+        }
+        resumeAssistantMsg.isThinking = false;
+        resumeAssistantMsg.isStreaming = false;
+        streaming.value = false;
+        await loadHistory();
+      },
+      onError(msg) {
+        if (targetApproval) {
+          targetApproval.status = "pending";
+        }
+        resumeAssistantMsg.isThinking = false;
+        resumeAssistantMsg.isStreaming = false;
+        streaming.value = false;
+        errorMessage.value = msg;
+      },
+    },
+  );
 }
 
 // 重命名当前会话：在模板里挂一个 <a-modal>，这里只控制开关与草稿。
@@ -635,6 +773,8 @@ onMounted(async () => {
               v-for="msg in messages"
               :key="msg.id"
               :message="msg"
+              @inspect-retrieval="openRetrievalInspector"
+              @approval-decision="handleApprovalDecision"
             />
 
             <!--
@@ -708,6 +848,14 @@ onMounted(async () => {
           @press-enter="confirmRename"
         />
       </a-modal>
+
+      <!-- 两阶段混合检索与 Parent-Child 父子上下文透视抽屉 -->
+      <RetrievalInspectorDrawer
+        :open="inspectorOpen"
+        :debug="inspectedDebug"
+        :sources="inspectedSources"
+        @close="inspectorOpen = false"
+      />
     </a-layout-content>
     </a-layout>
   </a-layout>
