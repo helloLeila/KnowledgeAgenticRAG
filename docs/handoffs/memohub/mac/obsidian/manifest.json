@@ -1,9 +1,0 @@
-{
-  "id": "memohub-refresh",
-  "name": "MemoHub",
-  "version": "0.3.0",
-  "minAppVersion": "1.6.0",
-  "description": "使用原生 Git 同步已授权的项目、任务与长文。",
-  "author": "MemoHub contributors",
-  "isDesktopOnly": true
-}
