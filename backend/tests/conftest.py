@@ -43,13 +43,20 @@ def clear_settings_cache(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     for key in TEST_ISOLATED_ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
 
-    # 将聊天历史与演示 SQLite 库隔离到每个测试独立的 tmp_path，既防止污染工作区 chat_history.json，
-    # 也保证在干净 GitHub Actions CI（未提交二进制 .db）下自动拥有完整的演示种子数据。
+    # 将聊天历史、演示 SQLite 库、知识索引目录、上传目录及兼容 metadata 快照全部隔离到每个测试独立的 tmp_path：
+    # 1. 防止测试之间通过共享 backend/data/knowledge_index/local_index.json 串扰或弄脏 git 跟踪的 knowledge_metadata.json；
+    # 2. 保证在干净 GitHub Actions Ubuntu CI（无本机缓存文件、无 Docker 数据库）下每个用例都拥有确定性的种子数据与索引。
     isolated_history = tmp_path / "test_chat_history.json"
     isolated_db = tmp_path / "test_business_demo.db"
+    isolated_index_dir = tmp_path / "knowledge_index"
+    isolated_upload_dir = tmp_path / "uploads"
+    isolated_metadata = tmp_path / "knowledge_metadata.json"
     monkeypatch.setenv("CHAT_HISTORY_PATH", str(isolated_history))
     monkeypatch.setenv("BUSINESS_DB_PATH", str(isolated_db))
     monkeypatch.setenv("BUSINESS_DB_BACKEND", "sqlite")
+    monkeypatch.setenv("KNOWLEDGE_INDEX_DIR", str(isolated_index_dir))
+    monkeypatch.setenv("UPLOAD_DIR", str(isolated_upload_dir))
+    monkeypatch.setenv("KNOWLEDGE_METADATA_PATH", str(isolated_metadata))
 
     get_settings.cache_clear()
 
@@ -60,12 +67,14 @@ def clear_settings_cache(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.services.history_service import get_history_service
     from app.services.knowledge_repository import get_knowledge_repository
     from app.services.knowledge_service import get_knowledge_service
+    from app.services.retrieval_audit_service import get_retrieval_audit_service
     from app.vectorstore.milvus_client import get_knowledge_vectorstore
 
     get_business_database_service.cache_clear()
     get_knowledge_repository.cache_clear()
     get_knowledge_vectorstore.cache_clear()
     get_knowledge_service.cache_clear()
+    get_retrieval_audit_service.cache_clear()
     get_history_service.cache_clear()
     get_auth_service.cache_clear()
     get_chat_service.cache_clear()
@@ -80,6 +89,7 @@ def clear_settings_cache(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     get_knowledge_repository.cache_clear()
     get_knowledge_vectorstore.cache_clear()
     get_knowledge_service.cache_clear()
+    get_retrieval_audit_service.cache_clear()
     get_history_service.cache_clear()
     get_auth_service.cache_clear()
     get_chat_service.cache_clear()

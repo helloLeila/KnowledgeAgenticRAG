@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timezone
+import logging
+import re
 import time
 from typing import Any
 
@@ -49,7 +51,10 @@ from app.services.query_rewrite_service import (
     build_offline_hyde_passage,
     is_hyde_eligible,
 )
-from app.services.retrieval_audit_service import get_retrieval_audit_service
+from app.services.retrieval_audit_service import (
+    _mask_sensitive_query,
+    get_retrieval_audit_service,
+)
 from app.services.retrieval_debug_service import RetrievalDebugService
 from app.vectorstore.milvus_client import (
     KnowledgeVectorStore,
@@ -255,19 +260,36 @@ def _detect_acl_blocked_doc_ids(
     query: str,
     access_policy: Any,
     *,
+    keywords: list[str] | None = None,
     history_lookup: bool,
 ) -> list[str]:
-    """基于倒排 BM25 识别本轮查询中因不满足当前用户 ACL 权限而被前置拦截的文档 ID 列表，写入安全审计表。"""
+    """识别本轮查询中在无 ACL 限制下可命中、但因不满足当前用户 ACL 权限而被前置拦截的文档 ID 列表，写入安全审计表。
+
+    工程鲁棒性设计：
+    1. 先通过 `_mask_sensitive_query` 抹除手机号/身份证号/长工号等随机 PII 串（例如 `13812345678`），
+       防止随机数字作为超高理论 IDF 的未登录词（OOV）在极小语料库（如单文档冷启动场景）中稀释核心业务词覆盖度；
+    2. 同时结合改写提取的业务 `keywords` 与倒排 BM25 检索，确保与主检索路径的召回口径严格一致。
+    """
     if access_policy is None or not vs._records:
         return []
     try:
         vs._bm25.ensure_built(vs._records)
-        q_terms = tokenize_bm25_terms(query)
+        sanitized_query = _mask_sensitive_query(query)
+        # 剔除紧跟脱敏星号前的提示噪声词（如“手机号***********”），聚焦真实业务检索意图
+        sanitized_query = re.sub(r"(?:手机号|电话|身份证号?|工号)\s*\*+", " ", sanitized_query)
+        q_terms = tokenize_bm25_terms(sanitized_query) or tokenize_bm25_terms(query)
+        if keywords:
+            for kw in keywords:
+                q_terms.extend(tokenize_bm25_terms(_mask_sensitive_query(kw)))
+
         raw_hits = vs._bm25.search_scores(q_terms)
+        # 在极小冷启动语料（<=10 个分块，如仅刚上传 1 篇表格文档）下，同一文档多子块共享词项会压低语料 IDF，自适应放宽审计命中下限
+        min_audit_score = 0.12 if vs._bm25.num_docs <= 10 else 0.20
+
         blocked: list[str] = []
         seen: set[str] = set()
         for doc_idx, score in sorted(raw_hits.items(), key=lambda x: x[1], reverse=True)[:25]:
-            if score < 0.22:
+            if score < min_audit_score:
                 continue
             meta = vs._records[doc_idx].metadata or {}
             if not vs._document_passes_acl(meta, access_policy, history_lookup=history_lookup):
@@ -276,7 +298,8 @@ def _detect_acl_blocked_doc_ids(
                     seen.add(did)
                     blocked.append(did)
         return blocked
-    except Exception:
+    except Exception as exc:
+        logging.getLogger(__name__).debug("ACL 拦截审计检测异常：%s", exc)
         return []
 
 
@@ -423,6 +446,7 @@ async def run_retrieval_pipeline(
             vs,
             rewrite_result.rewritten_query or query,
             access_policy,
+            keywords=rewrite_result.keywords or None,
             history_lookup=history_lookup,
         )
         top_score = float(candidates[0].get("score", 0.0) or 0.0) if candidates else 0.0

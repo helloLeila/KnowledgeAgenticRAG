@@ -22,7 +22,7 @@ from uuid import uuid4
 from langchain_community.document_loaders import UnstructuredFileLoader
 from langchain_core.documents import Document
 
-from app.core.config import get_settings
+from app.core.config import BACKEND_ROOT, get_settings
 from app.models.knowledge import DocumentStatus, VisibilityScope
 from app.services.access_policy_service import (
     build_chunk_mirror_update,
@@ -59,6 +59,36 @@ class KnowledgeService:
             return
         self.rebuild_index()
 
+    def _resolve_storage_path(self, item: dict[str, Any]) -> Path | None:
+        """跨平台解析文档物理存储路径，自动修复相对路径与跨机器迁移遗留的绝对路径。
+
+        修复背景：
+        早期 `knowledge_metadata.json` 曾记录开发者宿主机绝对路径（如 `/Users/leila/.../seed_docs/xxx.txt`），
+        在 Linux / GitHub Actions Ubuntu CI 或容器环境直接 `Path(storage_path).exists()` 会判定文件缺失导致跳过建索引。
+        此处按优先级依次解析：原始路径 -> `BACKEND_ROOT` 相对路径 -> `knowledge_seed_dir` 同名文件 -> `upload_dir` 同名文件。
+        """
+        raw_storage = str(item.get("storage_path") or "").strip()
+        candidates: list[Path] = []
+        if raw_storage:
+            raw_path = Path(raw_storage)
+            candidates.append(raw_path)
+            if not raw_path.is_absolute():
+                candidates.append(BACKEND_ROOT / raw_path)
+            if raw_path.name:
+                candidates.append(self._settings.knowledge_seed_dir / raw_path.name)
+                candidates.append(self._settings.upload_dir / raw_path.name)
+
+        fallback_name = str(item.get("filename") or item.get("source_file") or "").strip()
+        if fallback_name:
+            safe_name = Path(fallback_name).name
+            candidates.append(self._settings.knowledge_seed_dir / safe_name)
+            candidates.append(self._settings.upload_dir / safe_name)
+
+        for candidate in candidates:
+            if candidate.exists() and candidate.is_file():
+                return candidate
+        return Path(raw_storage) if raw_storage else None
+
     def _migrate_legacy_json_to_db_once(self) -> None:
         """当数据库 `knowledge_documents` 为空且磁盘存在历史遗留 `knowledge_metadata.json` 时，执行一次性平滑迁移。"""
         if self._repo.count_documents() > 0:
@@ -75,12 +105,16 @@ class KnowledgeService:
         for raw in raw_items:
             if not isinstance(raw, dict) or not raw.get("doc_id"):
                 continue
-            if needs_migration(raw):
-                migrated = migrate_document_metadata(raw).model_dump(mode="json")
-                migrated["filename"] = str(raw.get("filename") or migrated.get("source_file") or "")
+            resolved_path = self._resolve_storage_path(raw)
+            normalized_raw = dict(raw)
+            if resolved_path is not None and resolved_path.exists():
+                normalized_raw["storage_path"] = str(resolved_path)
+            if needs_migration(normalized_raw):
+                migrated = migrate_document_metadata(normalized_raw).model_dump(mode="json")
+                migrated["filename"] = str(normalized_raw.get("filename") or migrated.get("source_file") or "")
                 self._repo.upsert_document(migrated)
             else:
-                self._repo.upsert_document(raw)
+                self._repo.upsert_document(normalized_raw)
 
     def list_documents(self) -> list[dict[str, Any]]:
         """从关系型数据库返回完整文档清单。"""
@@ -305,11 +339,8 @@ class KnowledgeService:
         """根据数据库中全部登记文档重新解析并重建关系库分块与 Milvus 索引。"""
         documents: list[Document] = []
         for item in self.list_documents():
-            storage_path = item.get("storage_path")
-            if not storage_path:
-                continue
-            file_path = Path(str(storage_path))
-            if not file_path.exists():
+            file_path = self._resolve_storage_path(item)
+            if file_path is None or not file_path.exists():
                 continue
             documents.extend(
                 self._load_and_split(
