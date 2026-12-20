@@ -52,9 +52,10 @@ def parts(body):
 
 
 def structured(fields, task):
-    """检查有限的摘要字段，返回可合并的变更，拒绝日志和未知输入。"""
-    require(type(fields) is dict and fields and fields.keys() <= (TASK_FIELDS if task else FIELDS.keys()))
-    return {name: text(value, 600, publish=True) for name, value in fields.items()}
+    """检查有限的摘要字段，返回可合并的变更，拒绝日志和未知输入，并在拒绝时标记具体字段名。"""
+    require(type(fields) is dict and fields and fields.keys() <= (TASK_FIELDS if task else FIELDS.keys()),
+            "摘要字段名不在允许集合内", code="unknown_summary_field")
+    return {name: text(value, 600, publish=True, field=name) for name, value in fields.items()}
 
 
 def register(root, domain, project, workspace, agent=False):

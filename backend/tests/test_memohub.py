@@ -417,6 +417,114 @@ class MemoHubTests(unittest.TestCase):
         self.assertIn("本机编辑保留。", path.read_text())
         self.assertEqual(len(list((self.root / "Runtime/private/conflicts/import").glob("*.md"))), 1)
 
+    def test_publish_summary_allows_metrics_and_ratios_while_reporting_exact_error_reason(self):
+        """验证短摘要放行技术指标/比例斜杠，同时对真实路径、超长与凭据返回精确字段与原因码。"""
+        from memohub.core import structured
+        from memohub.remote_cli import refused_payload
+
+        valid = structured({
+            "progress": "完成PostgreSQL/Milvus双库持久化与前缀Token缓存优化",
+            "evidence": "三库探针20文档/1019父子块/1019向量就绪，Recall@5=100%、MRR@5=1.0000、越权=0",
+            "next": "补充CI/CD回归与远程精排对比",
+        }, "main")
+        self.assertIn("20文档/1019父子块/1019向量", valid["evidence"])
+        self.assertIn("Recall@5=100%", valid["evidence"])
+
+        # 真实文件系统路径必须精确报 path_detected 且指明字段，不再误报 limit=600
+        with self.assertRaises(Refused) as ctx_path:
+            structured({"progress": "修复 backend/app/main.py 路由", "next": "继续"}, "main")
+        err_payload = refused_payload("invalid_summary", ctx_path.exception)
+        self.assertEqual(err_payload["reason"], "path_detected")
+        self.assertEqual(err_payload["field"], "progress")
+        self.assertNotIn("limit", err_payload)
+
+        # 字数真正超限时才携带 limit 与 actual
+        with self.assertRaises(Refused) as ctx_len:
+            structured({"progress": "进展" * 305, "next": "继续"}, "main")
+        len_payload = refused_payload("invalid_summary", ctx_len.exception)
+        self.assertEqual(len_payload["reason"], "exceeds_length_limit")
+        self.assertEqual(len_payload["field"], "progress")
+        self.assertEqual(len_payload["limit"], 600)
+        self.assertEqual(len_payload["actual"], 610)
+
+    def test_review_notes_supports_chinese_title_punctuation_urls_code_and_blocks_real_secrets(self):
+        """验证 review 长文支持中文顿号标题、文档链接、代码块与长分隔线，同时精准拦截真实密钥且不回显密钥。"""
+        from memohub.remote_cli import refused_payload, review_notes
+
+        req = {
+            "date": "2026-12-19",
+            "title": "main Agent Runtime体系、2026标杆选型（第一卷）",
+            "record": (
+                "# 项目记录\n\n"
+                "--------------------------------------------\n\n"
+                "- 参考文档：https://docs.onyx.app/ 与 Commit `93e2e52`\n"
+                "- 生产环境禁止在 URL Query 传递 `access_token=...&query=测试` 参数，应改用 `Authorization: Bearer` 请求头。\n"
+            ),
+            "questions": [
+                {
+                    "question": "Q1：如何实现商旅退改签幂等与静态前缀缓存？",
+                    "answer": (
+                        "示例代码如下：\n"
+                        "```python\n"
+                        "STATIC_SYSTEM_PROMPT = '你是企业商旅助手'\n"
+                        "DEFAULT_LIMITS = {'total_tokens_limit': 32000}\n"
+                        "ranked = sorted(rows, key=lambda x: x[1], reverse=True)\n"
+                        "idempotency_key = f'refund:{tenant_id}:{order_id}'\n"
+                        "```\n"
+                    ),
+                }
+            ],
+        }
+        notes = review_notes("knowledgeagenticrag", "task/main", req)
+        self.assertEqual(len(notes), 2)
+        keys = list(notes.keys())
+        self.assertTrue(any("04-验证/2026-12-19 main Agent Runtime体系 2026标杆选型 第一卷 项目记录" in k for k in keys))
+        self.assertTrue(any("02-系统设计/2026-12-19 main Agent Runtime体系 2026标型" not in k for k in keys))
+
+        # 混入真实密钥时必须精准定位到 questions[0].answer，且错误输出绝不泄露密钥明文
+        fake_secret = "sk-" + "A9b8C7d6E5f4G3h2I1j0K"
+        bad_req = {
+            **req,
+            "questions": [{"question": "Q1：测试密钥拦截", "answer": f"配置 {fake_secret} 即可"}],
+        }
+        with self.assertRaises(Refused) as ctx_sec:
+            review_notes("knowledgeagenticrag", "task/main", bad_req)
+        sec_payload = refused_payload("invalid_request", ctx_sec.exception)
+        self.assertEqual(sec_payload["reason"], "sensitive_content")
+        self.assertEqual(sec_payload["field"], "questions[0].answer")
+        self.assertNotIn(fake_secret, json.dumps(sec_payload, ensure_ascii=False))
+
+    def test_archive_document_preserves_full_conversation_and_blocks_real_credentials(self):
+        """验证 archive 完整会话归档支持多轮原文、路径与代码，但严格拦截真实凭据。"""
+        from memohub.remote_cli import build_archive_document
+
+        full_path, rel_path, raw, overwrite = build_archive_document(
+            "knowledgeagenticrag",
+            "task/main",
+            {
+                "date": "2026-12-19",
+                "title": "完整会话原始上下文（第1-32轮）",
+                "content": "## 第 01 轮\n\n提问：agent runtime有哪些知识点\n\n回复：包含 `/home/allrank/rui/KnowledgeAgenticRAG/backend/app/main.py` 与 https://ragflow.io/docs/dev/\n",
+            },
+        )
+        self.assertEqual(full_path, "Projects/knowledgeagenticrag/Sessions/2026-12-19 完整会话原始上下文 第1-32轮.md")
+        self.assertEqual(rel_path, "Sessions/2026-12-19 完整会话原始上下文 第1-32轮.md")
+        self.assertFalse(overwrite)
+        self.assertIn("detail_kind: archive", raw)
+
+        with self.assertRaises(Refused) as ctx_cred:
+            build_archive_document(
+                "knowledgeagenticrag",
+                "task/main",
+                {
+                    "date": "2026-12-19",
+                    "title": "含泄漏令牌归档",
+                    "content": "OPENAI_API_KEY=super_secret_value_12345",
+                },
+            )
+        self.assertEqual(ctx_cred.exception.code, "sensitive_content")
+        self.assertEqual(ctx_cred.exception.field, "content")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,13 +17,19 @@ import yaml
 
 
 class Refused(ValueError):
-    """向外只报告固定原因，避免把输入内容写进错误输出。"""
+    """向外只报告固定原因码与字段名，避免把敏感输入原值回显进错误输出。"""
+
+    def __init__(self, reason="请求不符合记忆格式", *, code="invalid_format", field=None, **meta):
+        super().__init__(reason)
+        self.code = code
+        self.field = field
+        self.meta = meta
 
 
-def require(condition, reason="请求不符合记忆格式"):
-    """条件不满足时中止操作，不回显输入。"""
+def require(condition, reason="请求不符合记忆格式", *, code="invalid_format", field=None, **meta):
+    """条件不满足时中止操作，仅携带结构化原因码，不回显原始输入。"""
     if not condition:
-        raise Refused(reason)
+        raise Refused(reason, code=code, field=field, **meta)
 
 
 def identifier(value):
@@ -43,26 +49,87 @@ def canonical(data):
     return json.dumps(data, ensure_ascii=False, sort_keys=True, allow_nan=False)
 
 
+# 真实凭据与控制字符基线检测（同时适用于短摘要、长文笔记与原始会话归档）：
+# 1. 精确拦截真实密钥前缀（ghp_/github_pat_/sk-/AKIA/xox-）、JWT、PEM 私钥、带账密的 URL 及长 Bearer 令牌；
+# 2. 拦截 export 环境变量与含 KEY/TOKEN/SECRET/PASS 等敏感词的大写环境赋值（如 API_KEY=do-not-store）；
+# 3. 拦截键值型凭据赋值，同时豁免 idempotency_key / max_tokens 等常规工程标识符与空反引号说明（如 `access_token=`）；
+# 4. 不再一刀切拦截普通 https:// 文档链接、Markdown 表格分隔线（---）或 Git Commit SHA，解决技术长文误杀问题。
+CREDENTIAL_OR_CONTROL = re.compile(
+    r"\b(?:gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{16,}|sk-[A-Za-z0-9_-]{16,}|"
+    r"AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b|"
+    r"\beyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{10,}\b|"
+    r"-----BEGIN [A-Z0-9 ]*-----|"
+    r"://[^/\s:@]+:[^/\s@]+@|"
+    r"(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{16,})|"
+    r"(?m:^\s*export\s+[A-Z_][A-Z0-9_]*\s*=)|"
+    r"(?m:^\s*[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PASSWORD|PASSWD|PWD|DSN|COOKIE|WEBHOOK|DATABASE_URL|CREDENTIAL)[A-Z0-9_]*\s*=\s*\S+)|"
+    r"(?i:(?:\b(?!(?:idempotency|primary|foreign|unique|cache|routing|sort|partition|group|hash|index|schema|state|config)_key\b)"
+    r"(?!(?:max|min|total|input|output|prompt|completion|push)_tokens?(?:_limit)?\b)"
+    r"(?:[a-z0-9_]+_(?:key|token)|(?:token|secret|password|passwd|pwd|dsn|cookie|database_url|webhook))\b|"
+    r"(?:密码|口令|密钥|令牌))\s*[\"']?\s*[:=：]\s*(?!f['\"])[\"']?(?!\.\.\.|xxx\b|<)(?![\s`\"',，。；;)\]}>]|$)[^\s`\"',，。；;)\]}>]{4,})|"
+    r"(?i:\bauthorization\b\s*[\"']?\s*[:=：]\s*[\"']?(?!bearer\b)(?![\s`\"',，。；;)\]}>]|$)[^\s`\"',，。；;)\]}>]{8,})|"
+    r"[\x00-\x08\x0b-\x1f\u200b-\u200f\u202a-\u202e\ufeff]"
+)
+
 SENSITIVE = re.compile(
-    r"(?i)(?:\b(?:[a-z0-9_]*(?:key|token|secret|password|passwd|pwd|dsn)|authorization|cookie|"
-    r"database_url|webhook)\b|密码|口令|密钥|令牌)\s*[\"']?\s*[:=：]|"
-    r"\.env\b(?![、，。 文件])|-----BEGIN |://|\bbearer\s+\S+|"
-    r"\b(?:gh[pousr]_|github_pat_|sk-|AKIA|xox[baprs]-)\S+|"
-    r"[A-Za-z0-9_+=-]{36,}|(?m:^\s*(?:export\s+)?[A-Z_]\w*\s*=)|"
-    r"Traceback \(most recent call last\)|[\x00-\x08\x0b-\x1f\u200b-\u200f\u202a-\u202e\ufeff]"
+    CREDENTIAL_OR_CONTROL.pattern + r"|Traceback \(most recent call last\)"
+)
+
+# 仅针对短交接摘要（publish=True）的真实文件系统路径检测：
+# 拦截 /abs/path、~/path、./rel、../rel、Windows 盘符、三段及以上纯 ASCII 路径（a/b/c）或带扩展名路径（dir/file.py），
+# 放行“20文档/1019父子块/1019向量”、“PostgreSQL/Milvus”、“CI/CD”等正常技术比例与并列斜杠。
+PUBLISH_PATH_RE = re.compile(
+    r"(?:^|[\s(（:：,，;；])(?:/|~/|\.{1,2}/)[A-Za-z0-9_.-]+|"
+    r"\b[A-Za-z]:\\|"
+    r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+\b|"
+    r"\b[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.[A-Za-z0-9]{1,8}\b"
+)
+
+# 放行 Recall@5、MRR@10 及 Recall@5=100%、越权=0 等量化评测指标表达，拦截邮箱、git@ 地址与非数值配置赋值。
+PUBLISH_ASSIGN_OR_AT_RE = re.compile(
+    r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\bgit@[A-Za-z0-9_.-]+|@(?!\d)|=(?!\s*[+-]?\d)"
+)
+
+PUBLISH_SECRET_WORD_RE = re.compile(
+    r"(?:密码|口令|密钥|令牌)\s*[:=：]?\s*[A-Za-z0-9_./+=-]{2,}|"
+    r"(?i:\b(?:api_key|access_token|refresh_token|secret_key|private_key|client_secret|password|passwd|webhook|secret)\b)"
 )
 
 
-def text(value, limit=500, *, publish=False):
-    """校验摘要字段，禁止可疑配置、终端记录和发布页外链。"""
-    require(isinstance(value, str) and 0 < len(value.strip()) <= limit)
+def text(value, limit=500, *, publish=False, field=None):
+    """校验摘要或长文笔记字段，按精确原因码区分长度超限、敏感凭据、路径与格式违规。"""
+    require(isinstance(value, str) and len(value.strip()) > 0,
+            "字段内容不能为空", code="empty_field", field=field)
+    stripped = value.strip()
+    require(len(stripped) <= limit,
+            "字段超出字符上限", code="exceeds_length_limit", field=field, limit=limit, actual=len(stripped))
     normalized = unicodedata.normalize("NFKC", value)
-    require(not SENSITIVE.search(normalized), "疑似敏感内容，已拒绝")
+    require(not SENSITIVE.search(normalized),
+            "疑似敏感凭据或原始异常堆栈，已拒绝", code="sensitive_content", field=field)
     if publish:
-        require(not re.search(r"[\n\r`#<>\[\]{}@/\\=]|\.env\b|(?:密码|密钥|令牌)\s*\S|"
-                              r"(?i:\b(?:token|secret|password|webhook|key)\b)", normalized),
-                "交接摘要含不允许的字段或格式")
-    return value.strip()
+        require(not re.search(r"[\n\r`#<>\[\]{}\\]|://|\.env\b", normalized),
+                "交接摘要禁止包含换行、代码块、外链或环境配置文件名",
+                code="forbidden_markdown_or_env", field=field)
+        require(not PUBLISH_PATH_RE.search(normalized),
+                "交接摘要禁止包含文件路径", code="path_detected", field=field)
+        require(not PUBLISH_ASSIGN_OR_AT_RE.search(normalized),
+                "交接摘要禁止包含配置赋值或账号地址", code="assignment_or_address_detected", field=field)
+        require(not PUBLISH_SECRET_WORD_RE.search(normalized),
+                "交接摘要含敏感凭据关键字", code="sensitive_keyword", field=field)
+    return stripped
+
+
+def archive_text(value, limit=400000, *, field="content"):
+    """校验完整原始会话归档正文：允许代码块、链接、表格与路径，但严格拦截真实密钥令牌与控制字符。"""
+    require(isinstance(value, str) and len(value.strip()) > 0,
+            "归档正文不能为空", code="empty_field", field=field)
+    stripped = value.strip()
+    require(len(stripped) <= limit,
+            "归档正文超出字符上限", code="exceeds_length_limit", field=field, limit=limit, actual=len(stripped))
+    normalized = unicodedata.normalize("NFKC", value)
+    require(not CREDENTIAL_OR_CONTROL.search(normalized),
+            "归档正文疑似包含真实密钥或控制字符，已拒绝", code="sensitive_content", field=field)
+    return stripped
 
 
 def safe(path):
@@ -205,5 +272,5 @@ def parse(raw, project, key):
         require(meta.get("kind") == "checkpoint" and meta.get("task_id") == key[5:])
     else:
         require(meta.get("kind") in ("decision", "rule", "lesson", "proposal"))
-    text(meta.get("title"), 120)
-    return meta, text(body, 24000)
+    text(meta.get("title"), 120, field="title")
+    return meta, text(body, 36000, field="body")
